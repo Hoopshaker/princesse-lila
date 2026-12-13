@@ -42,6 +42,16 @@ PHRASES = {
     "gagne":     "Bravo ! Tu es arrivée au château ! Tu as réussi !",
     "championne":"Tu as fini tous les niveaux ! Tu es une championne !",
     "oups":      "Oups ! On recommence ici.",
+    # carte du monde
+    "carte":     "Choisis un monde avec la flèche, puis appuie sur un bouton !",
+    "monde_fini":"Bravo ! Tu as fini tout ce monde ! Tu gagnes un drapeau !",
+    "monde1":    "La prairie !",
+    "monde2":    "Le jardin magique !",
+    "monde3":    "La plage !",
+    "monde4":    "La forêt !",
+    "monde5":    "La montagne de neige !",
+    "monde6":    "Le ciel des étoiles !",
+    "monde7":    "Le château de la nuit !",
     # monde 2
     "niveau7":   "Niveau sept.",
     "niveau8":   "Niveau huit.",

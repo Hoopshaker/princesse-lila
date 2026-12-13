@@ -22,6 +22,7 @@ jobs:
           SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 900 ./host_test | tee robot.txt
           test "$(grep -cE '^niveau [0-9]+ terminé .*: oui' robot.txt)" -eq 12
           ! grep -E 'son manquant|largeur incorrecte' robot.txt
+          grep -q '^parcours carte : ok' robot.txt
 
   vpk:
     needs: test-pc

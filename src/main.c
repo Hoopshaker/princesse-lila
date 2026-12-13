@@ -162,6 +162,20 @@ static const char *LEVELS[12][ROWS] = {
   },
 };
 #define NLEVELS 12
+#define NWORLDS (NLEVELS / 6)
+
+/* Un thème par monde : ciel (haut, bas), collines, sol, herbe, décor du fond. */
+typedef struct {
+  unsigned char sky0[3], sky1[3], hill[3], hill2[3], dirt[3], spot[3], grass[3], grass2[3];
+  int deco; /* 0 nuages, 1 nuit étoilée, 2 flocons */
+} Theme;
+static const Theme THEMES[] = {
+  /* 1 la prairie */
+  { {140,200,255}, {230,240,255}, {130,215,120}, {150,215,120}, {170,110,70}, {150,95,60}, {110,200,90}, {90,180,70}, 0 },
+  /* 2 le jardin magique */
+  { {175,165,245}, {250,225,245}, {150,205,150}, {180,215,140}, {150,100,85}, {130,85,72}, {125,210,120}, {100,185,100}, 0 },
+};
+static int themeW; /* monde dont on dessine le décor */
 
 static char grid[ROWS][MAXW + 1];
 static int terrainLevel = -1; /* niveau dont le sol est en cache (-1 : à redessiner) */
@@ -190,6 +204,7 @@ static Chan chans[4];
 enum { S_BONJOUR, S_CHOISIS, S_NIV1, S_NIV2, S_NIV3, S_NIV4, S_NIV5, S_NIV6,
        S_NIV7, S_NIV8, S_NIV9, S_NIV10, S_NIV11, S_NIV12,
        S_DEB1, S_DEB2, S_DEB3, S_DEB4, S_DEB5, S_DEB6, S_DEB7, S_DEB8, S_DEB9, S_DEB10, S_DEB11, S_DEB12,
+       S_MONDE1, S_MONDE2, S_MONDE3, S_MONDE4, S_MONDE5, S_MONDE6, S_MONDE7, S_CARTE, S_MONDE_FINI,
        S_CHAMPIGNON, S_SURPRISE, S_CHATON, S_CLE_GAUCHE, S_CLE, S_PORTE, S_ASCENSEUR, S_GROS, S_UN, S_DEUX, S_TROIS,
        S_TROU, S_ESCARGOT, S_AIE, S_ATTENDS, S_BOING, S_AVANCE, S_SAUTE, S_PLUSHAUT, S_MONTE, S_ET1, S_ET2, S_ET3, S_ET4,
        S_BIENJOUE, S_GAGNE, S_CHAMPIONNE, S_OUPS,
@@ -198,6 +213,7 @@ static const char *SNAMES[S_COUNT] = {
   "bonjour","choisis","niveau1","niveau2","niveau3","niveau4","niveau5","niveau6",
   "niveau7","niveau8","niveau9","niveau10","niveau11","niveau12",
   "debut1","debut2","debut3","debut4","debut5","debut6","debut7","debut8","debut9","debut10","debut11","debut12",
+  "monde1","monde2","monde3","monde4","monde5","monde6","monde7","carte","monde_fini",
   "champignon","surprise","chaton","cle_gauche","cle","porte","ascenseur","gros_escargot","un","deux","trois",
   "trou","escargot","aie","attends","boing","avance","saute","plushaut","monte","etoile1","etoile2","etoile3","etoile4",
   "bienjoue","gagne","championne","oups",
@@ -375,8 +391,35 @@ typedef struct { float x, y, vx, vy, life, r; int cr, cg, cb, kind; } Part;
 #define MAXP 300
 static Part parts[MAXP];
 
-enum { ST_TITLE, ST_MENU, ST_PLAY, ST_WIN };
-static int state = ST_TITLE, level = 0, menuSel = 0;
+enum { ST_TITLE, ST_MAP, ST_MENU, ST_PLAY, ST_WIN };
+static int state = ST_TITLE, level = 0, menuSel = 0, mapSel = 0, mapFrom = 0;
+static float mapHopT = 1;
+static char done[NLEVELS]; /* niveaux finis (couronne sur la porte) */
+
+/* Progression enregistrée : une ligne de 0/1 par niveau, puis le dernier monde. */
+#ifdef HOST
+#define PROGRES "progres.txt"
+#else
+#define PROGRES "ux0:data/princesse/progres.txt"
+#endif
+static void save_progress(void) {
+  FILE *f = fopen(PROGRES, "w");
+  if (!f) return;
+  for (int i = 0; i < NLEVELS; i++) fputc(done[i] ? '1' : '0', f);
+  fprintf(f, "\n%d\n", mapSel);
+  fclose(f);
+}
+static void __attribute__((unused)) load_progress(void) {
+  FILE *f = fopen(PROGRES, "r");
+  if (!f) return;
+  char line[256] = { 0 };
+  if (fgets(line, sizeof line, f))
+    for (int i = 0; i < NLEVELS && line[i] >= '0'; i++) done[i] = line[i] == '1';
+  int w = 0;
+  if (fscanf(f, "%d", &w) == 1 && w >= 0 && w < NWORLDS) mapSel = mapFrom = w;
+  fclose(f);
+}
+static int world_done(int w) { for (int i = 0; i < 6; i++) if (!done[w * 6 + i]) return 0; return 1; }
 static float stateT;
 
 /* joueuse */
@@ -736,7 +779,7 @@ static void update_play(const Input *in) {
   if (porteT > 0) porteT -= 1 / 60.0f;
   if (keyOn && !hasKey && px + PW / 2 > castleC * TILE + 40 && porteT <= 0) { say(S_PORTE); porteT = 6; hintT = 0; }
   if (px + PW / 2 > castleC * TILE + 96 && (!keyOn || hasKey)) {
-    state = ST_WIN; stateT = 0; sfx(S_SFX_VICTOIRE);
+    state = ST_WIN; stateT = 0; sfx(S_SFX_VICTOIRE); done[level] = 1; save_progress();
     say(level == NLEVELS - 1 ? S_CHAMPIONNE : S_GAGNE);
     for (int k = 0; k < 120; k++) spawn(castleC * TILE + 96, 200, 1);
   }
@@ -758,7 +801,20 @@ static void update_parts(void) {
 }
 
 /* ---------------------------- rendu -------------------------------- */
+static int skyW = -1;
 static void draw_back(float cam) {
+  const Theme *th = &THEMES[themeW];
+  if (skyW != themeW) { /* dégradé du ciel du monde, refait seulement au changement */
+    Uint32 px2[SH];
+    for (int y = 0; y < SH; y++) {
+      float k = y / (float)SH;
+      int r = th->sky0[0] + (th->sky1[0] - th->sky0[0]) * k, g = th->sky0[1] + (th->sky1[1] - th->sky0[1]) * k,
+          b = th->sky0[2] + (th->sky1[2] - th->sky0[2]) * k;
+      px2[y] = 0xFF000000u | (r << 16) | (g << 8) | b;
+    }
+    SDL_UpdateTexture(texSky, NULL, px2, 4);
+    skyW = themeW;
+  }
   SDL_RenderCopy(R, texSky, NULL, NULL);
   /* nuages */
   for (int i = 0; i < 8; i++) {
@@ -769,7 +825,8 @@ static void draw_back(float cam) {
   /* collines */
   for (int i = 0; i < 8; i++) {
     float x = fmodf(i * 420 - cam * 0.35f + 6000, 3360) - 400;
-    circle_c(x, 520, 230, 130 + (i % 2) * 20, 215, 120, 255);
+    const unsigned char *h = i % 2 ? th->hill2 : th->hill;
+    circle_c(x, 520, 230, h[0], h[1], h[2], 255);
   }
 }
 
@@ -782,12 +839,13 @@ static SDL_Texture *terrain[NCHUNK];
 
 static void draw_tile(int c, int r, float x, float y) {
   char ch = grid[r][c];
+  const Theme *th = &THEMES[level / 6];
   if (ch == '#') {
-    col(170, 110, 70); rect(x, y, TILE, TILE);
-    col(150, 95, 60); rect(x + 10, y + 30, 10, 8); rect(x + 40, y + 46, 12, 8);
+    col(th->dirt[0], th->dirt[1], th->dirt[2]); rect(x, y, TILE, TILE);
+    col(th->spot[0], th->spot[1], th->spot[2]); rect(x + 10, y + 30, 10, 8); rect(x + 40, y + 46, 12, 8);
     if (r == 0 || !solid(c, r - 1)) {
-      col(110, 200, 90); rect(x, y, TILE, 16);
-      col(90, 180, 70); rect(x, y + 14, TILE, 4);
+      col(th->grass[0], th->grass[1], th->grass[2]); rect(x, y, TILE, 16);
+      col(th->grass2[0], th->grass2[1], th->grass2[2]); rect(x, y + 14, TILE, 4);
     }
   } else if (ch == 'B') {
     static const int bc[4][3] = { {235,90,90},{80,150,235},{250,200,60},{110,200,110} };
@@ -1034,9 +1092,52 @@ static void draw_menu_door(int i, float x, float y, int sel, float t) {
   if (sel) draw_princess(x, by - w / 2 + 2 - fabsf(sinf(t * 5)) * 16, 1, 0, 1, 0.8f);
 }
 
+/* île d'un monde sur la carte, avec son dessin */
+static void draw_island(int w, float x, float y, int sel, float t) {
+  const Theme *th = &THEMES[w];
+  float r = sel ? 70 + 3 * sinf(t * 5) : 58;
+  circle_c(x, y + 16, r + 6, 70, 120, 170, 120);                       /* ombre dans l'eau */
+  circle_c(x, y, r + 6, 255, 255, 255, sel ? 255 : 160);
+  circle_c(x, y, r, th->grass[0], th->grass[1], th->grass[2], 255);
+  circle_c(x, y + r * 0.35f, r * 0.75f, th->dirt[0], th->dirt[1], th->dirt[2], 255);
+  float s = r / 58;
+  switch (w) {
+  case 0: /* fleur */
+    for (int k = 0; k < 6; k++) circle_c(x + cosf(k * 1.047f) * 16 * s, y - 8 * s + sinf(k * 1.047f) * 16 * s, 11 * s, 255, 150, 190, 255);
+    circle_c(x, y - 8 * s, 10 * s, 255, 220, 60, 255);
+    break;
+  case 1: /* champignon */
+    col(250, 235, 210); rect(x - 9 * s, y - 6 * s, 18 * s, 22 * s);
+    circle_c(x, y - 8 * s, 26 * s, 230, 50, 60, 255);
+    col(th->grass[0], th->grass[1], th->grass[2]); rect(x - 28 * s, y - 6 * s, 56 * s, 4 * s);
+    circle_c(x - 10 * s, y - 18 * s, 5 * s, 255, 255, 255, 255); circle_c(x + 9 * s, y - 22 * s, 6 * s, 255, 255, 255, 255);
+    break;
+  }
+  if (world_done(w)) { /* drapeau : monde fini */
+    col(120, 80, 60); rect(x + r * 0.55f, y - r - 30, 4, 46);
+    float fl[] = { x + r * 0.55f + 4, y - r - 30, x + r * 0.55f + 36, y - r - 20 + sinf(t * 4) * 4, x + r * 0.55f + 4, y - r - 10 };
+    poly(fl, 3, 255, 200, 40);
+  }
+}
+static float island_x(int w) { return SW * (w + 1) / (float)(NWORLDS + 1); }
+static float island_y(int w) { return 300 + (w % 2 ? 50 : -30); }
+
+static void draw_crown(float x, float y, float s) {
+  float c[] = { x - 16 * s, y, x + 16 * s, y, x + 16 * s, y - 10 * s, x - 16 * s, y - 10 * s };
+  poly(c, 4, 255, 200, 40);
+  for (int i = -1; i <= 1; i++) { float tr[] = { x + i * 12 * s - 6 * s, y - 9 * s, x + i * 12 * s + 6 * s, y - 9 * s, x + i * 12 * s, y - 24 * s }; poly(tr, 3, 255, 200, 40); }
+}
+static void draw_house(float x, float y) {
+  circle_c(x, y, 44, 255, 255, 255, 230);
+  float roof[] = { x - 30, y - 2, x + 30, y - 2, x, y - 30 }; poly(roof, 3, 230, 90, 110);
+  col(250, 200, 120); rect(x - 20, y - 2, 40, 28);
+  col(150, 90, 60); rect(x - 7, y + 8, 14, 18);
+}
+
 static void render(void) {
   float t = SDL_GetTicks() / 1000.0f;
   if (state == ST_TITLE) {
+    themeW = 0;
     draw_back(t * 30);
     col(110, 200, 90); rect(0, 440, SW, 104);
     for (int i = 0; i < 7; i++) star_c(120 + i * 120, 100 + sinf(t * 2 + i) * 20, 28, t * 40 + i * 30, 255, 225, 60, 255);
@@ -1046,17 +1147,34 @@ static void render(void) {
     circle_c(SW / 2 + 230, 380, 34 + p * 6, 255, 255, 255, 255);
     circle_c(SW / 2 + 230, 380, 28, 90, 160, 240, 255);
     col(255, 255, 255); rect(SW / 2 + 222, 362, 16, 36); rect(SW / 2 + 212, 372, 36, 16);
-  } else if (state == ST_MENU) {
+  } else if (state == ST_MAP) {
+    themeW = 0;
     draw_back(t * 20);
-    col(110, 200, 90); rect(0, 490, SW, 54);
-    int page = menuSel / 6;
-    for (int i = page * 6; i < page * 6 + 6 && i < NLEVELS; i++) draw_menu_door(i, 90 + (i % 6) * 156, 490, i == menuSel, t);
-    /* deux pages : points en haut, flèches dans les coins pour changer de page */
-    for (int pg = 0; pg < 2; pg++) circle_c(SW / 2 - 20 + pg * 40, 40, pg == page ? 12 : 8, 255, 255, 255, pg == page ? 255 : 140);
-    float pulse = 4 * sinf(t * 5);
-    if (page > 0) { float a[] = { 40 - pulse, 70, 90, 30, 90, 110 }; poly(a, 3, 255, 255, 255); }
-    if (page < 1) { float a[] = { SW - 40 + pulse, 70, SW - 90, 30, SW - 90, 110 }; poly(a, 3, 255, 255, 255); }
+    col(120, 190, 240); rect(0, 400, SW, SH - 400);                    /* la mer */
+    for (int i = 0; i < 12; i++) circle_c(fmodf(i * 97 + t * 25, SW + 80) - 40, 405 + (i % 3) * 40, 22, 150, 210, 250, 255);
+    for (int w = 0; w + 1 < NWORLDS; w++)                                 /* chemin en pointillés */
+      for (int k = 1; k < 6; k++) {
+        float u = k / 6.0f;
+        circle_c(island_x(w) + (island_x(w + 1) - island_x(w)) * u, island_y(w) + (island_y(w + 1) - island_y(w)) * u - sinf(u * 3.14f) * 30, 6, 255, 255, 255, 220);
+      }
+    for (int w = 0; w < NWORLDS; w++) draw_island(w, island_x(w), island_y(w), w == mapSel, t);
+    /* la princesse saute d'île en île */
+    float u = mapHopT < 1 ? mapHopT : 1;
+    float hx = island_x(mapFrom) + (island_x(mapSel) - island_x(mapFrom)) * u;
+    float hy = island_y(mapFrom) + (island_y(mapSel) - island_y(mapFrom)) * u - sinf(u * 3.14f) * 80;
+    draw_princess(hx, hy - 40, mapSel >= mapFrom ? 1 : -1, t * 6, u < 1, 0.9f);
+  } else if (state == ST_MENU) {
+    themeW = mapSel;
+    draw_back(t * 20);
+    const Theme *th = &THEMES[mapSel];
+    col(th->grass[0], th->grass[1], th->grass[2]); rect(0, 490, SW, 54);
+    for (int i = mapSel * 6; i < mapSel * 6 + 6; i++) {
+      draw_menu_door(i, 90 + (i % 6) * 156, 490, i == menuSel, t);
+      if (done[i]) draw_crown(90 + (i % 6) * 156, 528, i == menuSel ? 1.9f : 1.6f);
+    }
+    draw_house(60, 60);
   } else {
+    themeW = level / 6;
     draw_back(camX);
     draw_world();
     if (catOn) draw_kitten(catX - camX, catY + OFFY, catFound ? trailFace[(trailI - 16) & 63] : -1, t, state == ST_WIN || !catFound);
@@ -1083,27 +1201,53 @@ static void update(const Input *in) {
   switch (state) {
   case ST_TITLE:
     if (stateT > 0.6f && (in->jumpPressed || in->start || in->touched)) {
-      state = ST_MENU; stateT = 0; sfx(S_SFX_MENU); say(S_CHOISIS);
+      state = ST_MAP; stateT = 0; mapHopT = 1; sfx(S_SFX_MENU); say(S_CARTE);
     }
     break;
-  case ST_MENU: {
+  case ST_MAP: {
     static int prevDir;
+    if (mapHopT < 1) mapHopT += 1 / 60.0f / 0.4f;
     int d = in->dir;
     if (d && d != prevDir) {
-      int n = menuSel + d;
-      if (n >= 0 && n < NLEVELS) { menuSel = n; sfx(S_SFX_MENU); say(S_NIV1 + menuSel); }
+      int n = mapSel + d;
+      if (n >= 0 && n < NWORLDS) { mapFrom = mapSel; mapSel = n; mapHopT = 0; sfx(S_SFX_SAUT); say(S_MONDE1 + n); }
     }
     prevDir = d;
     int go = in->jumpPressed && stateT > 0.4f;
-    int page = menuSel / 6;
-    if (in->touched && in->ty <= 0.3f && (in->tx < 0.2f || in->tx > 0.8f)) {
-      int np = in->tx < 0.2f ? 0 : 1;
-      if (np != page) { menuSel = np * 6; sfx(S_SFX_MENU); say(S_NIV1 + menuSel); }
-    } else if (in->touched && in->ty > 0.3f) {
-      int n = page * 6 + (int)(in->tx * 6); if (n > page * 6 + 5) n = page * 6 + 5;
-      if (n == menuSel) go = 1; else { menuSel = n; sfx(S_SFX_MENU); say(S_NIV1 + n); }
+    if (in->touched) { /* toucher une île : la choisir, la toucher encore : entrer */
+      float tx = in->tx * SW, ty = in->ty * SH;
+      for (int w = 0; w < NWORLDS; w++)
+        if (fabsf(tx - island_x(w)) < 80 && fabsf(ty - island_y(w)) < 90) {
+          if (w == mapSel) go = 1;
+          else { mapFrom = mapSel; mapSel = w; mapHopT = 0; sfx(S_SFX_SAUT); say(S_MONDE1 + w); }
+        }
     }
-    if (go) { load_level(menuSel); state = ST_PLAY; stateT = 0; say(S_DEB1 + menuSel); }
+    if (go) {
+      state = ST_MENU; stateT = 0; sfx(S_SFX_MENU); say(S_CHOISIS);
+      menuSel = mapSel * 6; /* première porte pas encore finie */
+      while (menuSel < mapSel * 6 + 5 && done[menuSel]) menuSel++;
+      if (world_done(mapSel)) menuSel = mapSel * 6;
+      save_progress();
+    }
+    break;
+  }
+  case ST_MENU: {
+    static int prevDir;
+    int d = in->dir, w0 = mapSel * 6;
+    if (d && d != prevDir) {
+      int n = menuSel + d;
+      if (n >= w0 && n < w0 + 6) { menuSel = n; sfx(S_SFX_MENU); say(S_NIV1 + n % 6); }
+    }
+    prevDir = d;
+    int go = in->jumpPressed && stateT > 0.4f;
+    int back = in->start && stateT > 0.4f;
+    if (in->touched && in->tx < 0.13f && in->ty < 0.22f) back = 1;      /* la maison : retour à la carte */
+    else if (in->touched && in->ty > 0.3f) {
+      int n = w0 + (int)(in->tx * 6); if (n > w0 + 5) n = w0 + 5;
+      if (n == menuSel) go = 1; else { menuSel = n; sfx(S_SFX_MENU); say(S_NIV1 + n % 6); }
+    }
+    if (back) { state = ST_MAP; stateT = 0; mapFrom = mapSel; mapHopT = 1; sfx(S_SFX_MENU); say(S_CARTE); }
+    else if (go) { load_level(menuSel); state = ST_PLAY; stateT = 0; say(S_DEB1 + menuSel); }
     break;
   }
   case ST_PLAY:
@@ -1113,8 +1257,13 @@ static void update(const Input *in) {
   case ST_WIN:
     if (fmodf(stateT, 0.4f) < 1 / 60.0f && stateT < 3) for (int k = 0; k < 15; k++) spawn(camX + 100 + rand() % 760, -20, 1);
     if (stateT > 5 && !voice_busy()) {
-      menuSel = level + 1 < NLEVELS ? level + 1 : 0;
-      state = ST_MENU; stateT = 0; say(S_CHOISIS);
+      if (level % 6 == 5) { /* monde fini : retour à la carte, sur l'île suivante */
+        mapFrom = level / 6; mapSel = level / 6 + 1 < NWORLDS ? level / 6 + 1 : level / 6; mapHopT = 0;
+        state = ST_MAP; stateT = 0; say(S_MONDE_FINI);
+      } else {
+        menuSel = level + 1; state = ST_MENU; stateT = 0; say(S_CHOISIS);
+      }
+      save_progress();
     }
     break;
   }
@@ -1237,8 +1386,25 @@ int main(int argc, char **argv) {
   printf("niveau 2 avec sauts brefs seulement : %s (attendu : NON, il faut rester appuyé)\n", ok ? "oui" : "NON");
 
   state = ST_TITLE; stateT = 0; shot("shot_titre.bmp");
-  state = ST_MENU; menuSel = 1; shot("shot_menu.bmp");
-  state = ST_MENU; menuSel = 8; shot("shot_menu2.bmp");
+  { /* parcours des menus comme une enfant : titre, carte, île suivante, porte, retour */
+    Input none = { 0 }, a = { 0 }, right = { 0 }, start = { 0 };
+    a.jumpPressed = 1; right.dir = 1; start.start = 1;
+    state = ST_TITLE; stateT = 0; mapSel = mapFrom = 0;
+    for (int f = 0; f < 60; f++) update(&none);
+    update(&a); int okMap = state == ST_MAP;
+    for (int f = 0; f < 30; f++) update(&none);
+    update(&right); update(&none); int okIle = mapSel == 1;
+    for (int f = 0; f < 30; f++) update(&none);
+    update(&a); int okPortes = state == ST_MENU && menuSel / 6 == 1;
+    for (int f = 0; f < 30; f++) update(&none);
+    update(&start); int okRetour = state == ST_MAP;
+    chans[1].s = NULL;
+    printf("parcours carte : %s\n", okMap && okIle && okPortes && okRetour ? "ok" : "ECHEC");
+  }
+  memset(done, 0, sizeof done); done[0] = done[1] = 1; for (int i = 6; i < 12; i++) done[i] = 1;
+  state = ST_MAP; mapSel = mapFrom = 1; mapHopT = 1; shot("shot_carte.bmp");
+  state = ST_MENU; mapSel = 0; menuSel = 2; shot("shot_menu.bmp");
+  state = ST_MENU; mapSel = 1; menuSel = 8; shot("shot_menu2.bmp");
   for (int n = 0; n < NLEVELS; n++) {
     load_level(n); state = ST_PLAY; bot_hold = 0;
     static const int target[12] = { 400, 1700, 1150, 1180, 1150, 1280, 1350, 1420, 1250, 300, 820, 1980 };
@@ -1272,7 +1438,7 @@ int main(int argc, char **argv) {
   R = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
   SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
   SDL_Joystick *joy = SDL_JoystickOpen(0);
-  init_gfx(); init_audio();
+  init_gfx(); init_audio(); load_progress();
   say(S_BONJOUR);
   play(0, S_MUSIQUE, 1, 0.5f);
   SDL_TouchID front = SDL_GetTouchDevice(0);

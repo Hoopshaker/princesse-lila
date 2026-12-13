@@ -21,8 +21,14 @@ mort, ni chrono, ni game over, et tous les boutons font sauter.
 | 11 | Nuages ascenseurs | attendre que le nuage descende, monter dessus, descendre en haut |
 | 12 | Le gros escargot | rebondir trois fois sur sa coquille pour le réveiller |
 
-Le menu a deux pages de six portes (flèche, ou toucher les flèches en haut
-des coins de l'écran).
+Après le titre, une **carte du monde** : une île par monde, reliées par un
+chemin. Flèche gauche/droite : la princesse saute d'île en île et la voix dit
+le nom du monde ; un bouton (ou toucher l'île) : on entre et on choisit l'une
+des six portes. Start ou la maison en haut à gauche : retour à la carte. Rien
+n'est bloqué. Une couronne marque chaque niveau fini, un drapeau chaque monde
+fini ; la progression est enregistrée dans `ux0:data/princesse/progres.txt`.
+
+Chaque monde a son thème (`THEMES` dans `src/main.c` : ciel, collines, sol).
 
 Les niveaux sont décrits en ASCII dans `src/main.c` (tableau `LEVELS`) :
 `#` sol, `B` bloc, `*` étoile, `P` départ, `C` château, `E` escargot,
