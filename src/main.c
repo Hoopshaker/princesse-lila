@@ -12,6 +12,8 @@
 #include <string.h>
 #ifndef HOST
 #include <psp2/power.h>
+#include <psp2/apputil.h>
+#include <psp2/system_param.h>
 #include <sys/stat.h>
 #endif
 
@@ -558,6 +560,7 @@ enum { S_BONJOUR, S_CHOISIS, S_NIV1, S_NIV2, S_NIV3, S_NIV4, S_NIV5, S_NIV6,
        S_DEB25, S_DEB26, S_DEB27, S_DEB28, S_DEB29, S_DEB30, S_GLACE, S_BOULE, S_PINGOUIN,
        S_DEB31, S_DEB32, S_DEB33, S_DEB34, S_DEB35, S_DEB36, S_PLANETE, S_ETOILE_FILANTE,
        S_DEB37, S_DEB38, S_DEB39, S_DEB40, S_DEB41, S_DEB42, S_BOUTON, S_CLIC, S_CHAUVE, S_FIN,
+       S_PARAMETRES, S_NOM_LANGUE,
        S_CHAMPIGNON, S_SURPRISE, S_CHATON, S_CLE_GAUCHE, S_CLE, S_PORTE, S_ASCENSEUR, S_GROS, S_UN, S_DEUX, S_TROIS,
        S_TROU, S_ESCARGOT, S_AIE, S_ATTENDS, S_BOING, S_AVANCE, S_SAUTE, S_PLUSHAUT, S_MONTE, S_ET1, S_ET2, S_ET3, S_ET4,
        S_BIENJOUE, S_GAGNE, S_CHAMPIONNE, S_OUPS,
@@ -572,11 +575,19 @@ static const char *SNAMES[S_COUNT] = {
   "debut25","debut26","debut27","debut28","debut29","debut30","glace","boule","pingouin",
   "debut31","debut32","debut33","debut34","debut35","debut36","planete","etoile_filante",
   "debut37","debut38","debut39","debut40","debut41","debut42","bouton","clic","chauve","fin",
+  "parametres","nom_langue",
   "champignon","surprise","chaton","cle_gauche","cle","porte","ascenseur","gros_escargot","un","deux","trois",
   "trou","escargot","aie","attends","boing","avance","saute","plushaut","monte","etoile1","etoile2","etoile3","etoile4",
   "bienjoue","gagne","championne","oups",
   "sfx_saut","sfx_etoile","sfx_victoire","sfx_menu","musique" };
 static Sound sounds[S_COUNT];
+
+/* Langues : 0 français, 1 anglais, 2 espagnol. Les voix sont dans voix/<code>/ ;
+   bruitages et musique dans voix/. */
+#define NLANG 3
+static const char *LANG_CODE[NLANG] = { "fr", "en", "es" };
+static int langue;
+static Sound nomLangue[NLANG]; /* « Français ! », « English! », « ¡Español! », chacun dans sa langue */
 
 static void audio_cb(void *ud, Uint8 *stream, int bytes) {
   (void)ud;
@@ -607,18 +618,9 @@ static int __attribute__((unused)) file_exists(const char *p) {
   return 1;
 }
 
-static void load_sound(int id) {
-  char path[256];
-#ifdef HOST
-  snprintf(path, sizeof path, "voix/%s.wav", SNAMES[id]);
-#else
-  /* Un fichier dans ux0:data/princesse/voix/ remplace la voix d'origine :
-     on peut y enregistrer sa propre voix. */
-  snprintf(path, sizeof path, "ux0:data/princesse/voix/%s.wav", SNAMES[id]);
-  if (!file_exists(path)) snprintf(path, sizeof path, "app0:voix/%s.wav", SNAMES[id]);
-#endif
+static int load_wav(const char *path, Sound *out) {
   SDL_AudioSpec spec; Uint8 *buf; Uint32 len;
-  if (!SDL_LoadWAV(path, &spec, &buf, &len)) return;
+  if (!SDL_LoadWAV(path, &spec, &buf, &len)) return 0;
   SDL_AudioCVT cvt;
   SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_S16SYS, 1, 22050);
   cvt.len = len;
@@ -626,8 +628,45 @@ static void load_sound(int id) {
   memcpy(cvt.buf, buf, len);
   SDL_FreeWAV(buf);
   if (cvt.needed) SDL_ConvertAudio(&cvt); else cvt.len_cvt = len;
-  sounds[id].data = (Sint16 *)cvt.buf;
-  sounds[id].len = cvt.len_cvt / 2;
+  out->data = (Sint16 *)cvt.buf;
+  out->len = cvt.len_cvt / 2;
+  return 1;
+}
+
+#ifdef HOST
+#define DIR_JEU "voix/"
+#else
+#define DIR_JEU "app0:voix/"
+#endif
+static int is_shared_sound(int id) { return !strncmp(SNAMES[id], "sfx_", 4) || !strcmp(SNAMES[id], "musique"); }
+static void load_sound(int id) {
+  char path[256];
+  if (is_shared_sound(id)) { snprintf(path, sizeof path, DIR_JEU "%s.wav", SNAMES[id]); load_wav(path, &sounds[id]); return; }
+#ifndef HOST
+  /* Un fichier dans ux0:data/princesse/voix/<langue>/ remplace la voix
+     d'origine : on peut y enregistrer sa propre voix (pour le français, aussi
+     directement dans ux0:data/princesse/voix/, comme avant). */
+  snprintf(path, sizeof path, "ux0:data/princesse/voix/%s/%s.wav", LANG_CODE[langue], SNAMES[id]);
+  if (load_wav(path, &sounds[id])) return;
+  if (langue == 0) {
+    snprintf(path, sizeof path, "ux0:data/princesse/voix/%s.wav", SNAMES[id]);
+    if (load_wav(path, &sounds[id])) return;
+  }
+#endif
+  snprintf(path, sizeof path, DIR_JEU "%s/%s.wav", LANG_CODE[langue], SNAMES[id]);
+  load_wav(path, &sounds[id]);
+}
+
+/* changer de langue : on coupe les voix, on libère et on recharge */
+static void load_voices(void) {
+  if (adev) SDL_LockAudioDevice(adev);
+  chans[1].s = NULL;
+  for (int i = 0; i < S_COUNT; i++) {
+    if (is_shared_sound(i) && sounds[i].data) continue;
+    if (sounds[i].data) { SDL_free(sounds[i].data); sounds[i].data = NULL; sounds[i].len = 0; }
+    load_sound(i);
+  }
+  if (adev) SDL_UnlockAudioDevice(adev);
 }
 
 static void play(int chan, int id, int loop, float vol) {
@@ -638,6 +677,12 @@ static void play(int chan, int id, int loop, float vol) {
 }
 static int voice_busy(void) { return chans[1].s != NULL; }
 static void say(int id) { play(1, id, 0, 1.0f); }
+static void say_language_name(int l) {
+  if (!nomLangue[l].data) return;
+  SDL_LockAudioDevice(adev);
+  chans[1].s = &nomLangue[l]; chans[1].pos = 0; chans[1].loop = 0; chans[1].vol = 1.0f;
+  SDL_UnlockAudioDevice(adev);
+}
 static void say_if_free(int id) { if (!voice_busy()) say(id); }
 static int sfx_rr;
 static void sfx(int id) { play(2 + (sfx_rr++ & 1), id, 0, 0.6f); }
@@ -744,13 +789,13 @@ static void draw_princess(float bx, float by, int face, float walk, int air, flo
 /* ------------------------------------------------------------------ */
 /* Jeu                                                                 */
 /* ------------------------------------------------------------------ */
-typedef struct { int dir; int jumpHeld; int jumpPressed; int up, down, start; int touched; float tx, ty; } Input;
+typedef struct { int dir; int jumpHeld; int jumpPressed; int up, down, start, select; int touched; float tx, ty; } Input;
 typedef struct { float x, y, vx, vy, life, r; int cr, cg, cb, kind; } Part;
 #define MAXP 300
 static Part parts[MAXP];
 
-enum { ST_TITLE, ST_MAP, ST_MENU, ST_PLAY, ST_WIN };
-static int state = ST_TITLE, level = 0, menuSel = 0, mapSel = 0, mapFrom = 0;
+enum { ST_TITLE, ST_MAP, ST_MENU, ST_PLAY, ST_WIN, ST_SETTINGS };
+static int state = ST_TITLE, level = 0, menuSel = 0, mapSel = 0, mapFrom = 0, langSel = 0;
 static float mapHopT = 1;
 static char done[NLEVELS]; /* niveaux finis (couronne sur la porte) */
 
@@ -779,6 +824,24 @@ static void __attribute__((unused)) load_progress(void) {
   int w = 0;
   if (fscanf(f, "%d", &w) == 1 && w >= 0 && w < NWORLDS) mapSel = mapFrom = w;
   fclose(f);
+}
+#ifdef HOST
+#define LANGUE_FICHIER "langue.txt"
+#else
+#define LANGUE_FICHIER "ux0:data/princesse/langue.txt"
+#endif
+static int __attribute__((unused)) load_language_choice(void) { /* -1 : jamais choisie, on suit la console */
+  FILE *f = fopen(LANGUE_FICHIER, "r"); char c[8] = { 0 };
+  if (!f) return -1;
+  if (!fgets(c, sizeof c, f)) c[0] = 0;
+  fclose(f);
+  for (int l = 0; l < NLANG; l++) if (!strncmp(c, LANG_CODE[l], 2)) return l;
+  return -1;
+}
+static void save_language_choice(void) {
+  if (noSave) return;
+  FILE *f = fopen(LANGUE_FICHIER, "w");
+  if (f) { fprintf(f, "%s\n", LANG_CODE[langue]); fclose(f); }
 }
 static int world_done(int w) { for (int i = 0; i < 6; i++) if (!done[w * 6 + i]) return 0; return 1; }
 static float stateT;
@@ -1944,6 +2007,35 @@ static void draw_crown(float x, float y, float s) {
   poly(c, 4, 255, 200, 40);
   for (int i = -1; i <= 1; i++) { float tr[] = { x + i * 12 * s - 6 * s, y - 9 * s, x + i * 12 * s + 6 * s, y - 9 * s, x + i * 12 * s, y - 24 * s }; poly(tr, 3, 255, 200, 40); }
 }
+/* drapeaux : x, y = centre ; w = largeur */
+static void draw_flag(int l, float x, float y, float w) {
+  float h = w * 0.62f, x0 = x - w / 2, y0 = y - h / 2;
+  col(255, 255, 255); rect(x0 - 8, y0 - 8, w + 16, h + 16);
+  if (l == 0) { /* France */
+    col(0, 85, 164); rect(x0, y0, w / 3, h);
+    col(255, 255, 255); rect(x0 + w / 3, y0, w / 3, h);
+    col(239, 65, 53); rect(x0 + 2 * w / 3, y0, w / 3 + 1, h);
+  } else if (l == 1) { /* Royaume-Uni, simplifié */
+    col(1, 33, 105); rect(x0, y0, w, h);
+    float t = h * 0.12f;
+    float d1[] = { x0, y0, x0 + t, y0, x0 + w, y0 + h - t, x0 + w, y0 + h, x0 + w - t, y0 + h, x0, y0 + t };
+    float d2[] = { x0 + w, y0, x0 + w, y0 + t, x0 + t, y0 + h, x0, y0 + h, x0, y0 + h - t, x0 + w - t, y0 };
+    poly(d1, 6, 255, 255, 255); poly(d2, 6, 255, 255, 255);
+    col(255, 255, 255); rect(x0, y + -h * 0.17f, w, h * 0.34f); rect(x - h * 0.17f, y0, h * 0.34f, h);
+    col(200, 16, 46); rect(x0, y - h * 0.1f, w, h * 0.2f); rect(x - h * 0.1f, y0, h * 0.2f, h);
+  } else { /* Espagne */
+    col(198, 11, 30); rect(x0, y0, w, h);
+    col(255, 196, 0); rect(x0, y0 + h / 4, w, h / 2);
+  }
+}
+static void draw_gear(float x, float y) {
+  circle_c(x, y, 44, 255, 255, 255, 230);
+  for (int k = 0; k < 8; k++) { float a = k * 0.785f; circle_c(x + cosf(a) * 22, y + sinf(a) * 22, 9, 110, 110, 140, 255); }
+  circle_c(x, y, 22, 110, 110, 140, 255);
+  circle_c(x, y, 9, 255, 255, 255, 255);
+}
+static float flag_x(int l) { return SW / 2 + (l - 1) * 300; }
+
 static void draw_house(float x, float y) {
   circle_c(x, y, 44, 255, 255, 255, 230);
   float roof[] = { x - 30, y - 2, x + 30, y - 2, x, y - 30 }; poly(roof, 3, 230, 90, 110);
@@ -1991,6 +2083,18 @@ static void render(void) {
     float hx = island_x(mapFrom) + (island_x(mapSel) - island_x(mapFrom)) * u;
     float hy = island_y(mapFrom) + (island_y(mapSel) - island_y(mapFrom)) * u - sinf(u * 3.14f) * 80;
     draw_princess(hx, hy - 40, mapSel >= mapFrom ? 1 : -1, t * 6, u < 1, 0.9f);
+    draw_gear(SW - 60, 60);
+  } else if (state == ST_SETTINGS) {
+    themeW = 0;
+    draw_back(t * 10);
+    col(110, 200, 90); rect(0, 470, SW, 74);
+    for (int l = 0; l < NLANG; l++) {
+      float bob = l == langSel ? fabsf(sinf(t * 4)) * 8 : 0;
+      draw_flag(l, flag_x(l), 300 - bob, l == langSel ? 230 : 180);
+      if (l == langue) star_c(flag_x(l) + 100, 220 - bob, 22, t * 40, 255, 215, 60, 255); /* langue actuelle */
+    }
+    draw_princess(flag_x(langSel), 210 - fabsf(sinf(t * 5)) * 14, 1, 0, 1, 0.8f);
+    draw_house(60, 60);
   } else if (state == ST_MENU) {
     themeW = mapSel;
     draw_back(t * 20);
@@ -2039,6 +2143,26 @@ static void update(const Input *in) {
       state = ST_MAP; stateT = 0; mapHopT = 1; sfx(S_SFX_MENU); say(S_CARTE);
     }
     break;
+  case ST_SETTINGS: {
+    static int prevDir;
+    int d = in->dir;
+    if (d && d != prevDir) {
+      int n = langSel + d;
+      if (n >= 0 && n < NLANG) { langSel = n; sfx(S_SFX_MENU); say_language_name(n); }
+    }
+    prevDir = d;
+    int go = in->jumpPressed && stateT > 0.4f, back = (in->start || in->select) && stateT > 0.4f;
+    if (in->touched && in->tx < 0.13f && in->ty < 0.22f) back = 1;
+    else if (in->touched) {
+      int n = (int)(in->tx * NLANG); if (n > NLANG - 1) n = NLANG - 1;
+      if (n == langSel) go = 1; else { langSel = n; sfx(S_SFX_MENU); say_language_name(n); }
+    }
+    if (go) {
+      if (langSel != langue) { langue = langSel; load_voices(); save_language_choice(); }
+      state = ST_MAP; stateT = 0; mapHopT = 1; sfx(S_SFX_ETOILE); say(S_CARTE);
+    } else if (back) { state = ST_MAP; stateT = 0; mapHopT = 1; say(S_CARTE); }
+    break;
+  }
   case ST_MAP: {
     static int prevDir;
     if (mapHopT < 1) mapHopT += 1 / 60.0f / 0.4f;
@@ -2049,6 +2173,11 @@ static void update(const Input *in) {
     }
     prevDir = d;
     int go = in->jumpPressed && stateT > 0.4f;
+    if ((in->select && stateT > 0.4f) || (in->touched && in->tx > 0.87f && in->ty < 0.22f)) {
+      /* la roue dentée (ou Select) : l'écran des paramètres, pour choisir la langue */
+      state = ST_SETTINGS; stateT = 0; langSel = langue; sfx(S_SFX_MENU); say(S_PARAMETRES);
+      break;
+    }
     if (in->touched) { /* toucher une île : la choisir, la toucher encore : entrer */
       float tx = in->tx * SW, ty = in->ty * SH;
       for (int w = 0; w < NWORLDS; w++)
@@ -2122,7 +2251,11 @@ static void init_audio(void) {
   want.freq = 22050; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 1024;
   want.callback = audio_cb;
   adev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-  for (int i = 0; i < S_COUNT; i++) load_sound(i);
+  load_voices();
+  for (int l = 0; l < NLANG; l++) {
+    char path[128]; snprintf(path, sizeof path, DIR_JEU "%s/nom_langue.wav", LANG_CODE[l]);
+    load_wav(path, &nomLangue[l]);
+  }
   if (adev) SDL_PauseAudioDevice(adev, 0);
 }
 
@@ -2228,7 +2361,25 @@ int main(int argc, char **argv) {
   R = SDL_CreateSoftwareRenderer(surf);
   SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
   init_gfx(); init_audio();
-  for (int i = 0; i < S_COUNT; i++) if (!sounds[i].data) printf("son manquant: %s\n", SNAMES[i]);
+  for (int l = 0; l < NLANG; l++) { /* toutes les voix, dans les trois langues */
+    langue = l; load_voices();
+    for (int i = 0; i < S_COUNT; i++) if (!sounds[i].data) printf("son manquant (%s) : %s\n", LANG_CODE[l], SNAMES[i]);
+    if (!nomLangue[l].data) printf("son manquant (%s) : nom_langue\n", LANG_CODE[l]);
+  }
+  langue = 0; load_voices();
+  { /* paramètres : depuis la carte, Select, flèche à droite, bouton : la langue change */
+    Input none = { 0 }, a = { 0 }, right = { 0 }, sel = { 0 };
+    a.jumpPressed = 1; right.dir = 1; sel.select = 1;
+    noSave = 1; state = ST_MAP; stateT = 1; langue = 0;
+    update(&sel); int okEcran = state == ST_SETTINGS;
+    for (int f = 0; f < 30; f++) update(&none);
+    update(&right); update(&none);
+    for (int f = 0; f < 30; f++) update(&none);
+    update(&a);
+    int okLangue = state == ST_MAP && langue == 1 && sounds[S_BONJOUR].data;
+    printf("paramètres de langue : %s\n", okEcran && okLangue ? "ok" : "ECHEC");
+    langue = 0; load_voices(); noSave = 0; chans[1].s = NULL;
+  }
   for (int n = 0; n < NLEVELS; n++) for (int r = 0; r < ROWS; r++)
     if (strlen(LEVELS[n][r]) != strlen(LEVELS[n][0])) printf("niveau %d ligne %d : largeur incorrecte\n", n + 1, r);
 
@@ -2319,6 +2470,7 @@ int main(int argc, char **argv) {
   }
   memset(done, 0, sizeof done); done[0] = done[1] = 1; for (int i = 6; i < 12; i++) done[i] = 1;
   state = ST_MAP; mapSel = mapFrom = 1; mapHopT = 1; shot("shot_carte.bmp");
+  state = ST_SETTINGS; langue = 0; langSel = 2; shot("shot_parametres.bmp"); langSel = 0;
   state = ST_MENU; mapSel = 0; menuSel = 2; shot("shot_menu.bmp");
   state = ST_MENU; mapSel = 1; menuSel = 8; shot("shot_menu2.bmp");
   state = ST_MENU; mapSel = 2; menuSel = 14; shot("shot_menu3.bmp");
@@ -2365,6 +2517,16 @@ int main(int argc, char **argv) {
   R = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
   SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
   SDL_Joystick *joy = SDL_JoystickOpen(0);
+  /* langue : celle choisie dans les paramètres, sinon celle de la console */
+  langue = load_language_choice();
+  if (langue < 0) {
+    SceAppUtilInitParam ip; SceAppUtilBootParam bp;
+    memset(&ip, 0, sizeof ip); memset(&bp, 0, sizeof bp);
+    sceAppUtilInit(&ip, &bp);
+    int sys = 0;
+    sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &sys);
+    langue = sys == SCE_SYSTEM_PARAM_LANG_FRENCH ? 0 : sys == SCE_SYSTEM_PARAM_LANG_SPANISH ? 2 : 1;
+  }
   init_gfx(); init_audio(); load_progress();
   /* Mode robot (essais à distance) : le fichier robot.txt contient « premier
      dernier » (numéros de niveau) ; il est effacé aussitôt, le lancement
@@ -2413,11 +2575,12 @@ int main(int argc, char **argv) {
       int st = SDL_JoystickGetButton(joy, 11);
       in.start = st && !prevStart; prevStart = st;
       int sel = SDL_JoystickGetButton(joy, 10);
-      if (sel && !prevSelect) showFps = !showFps;
+      in.select = sel && !prevSelect;
+      if (in.select && state == ST_PLAY) showFps = !showFps; /* en jeu : la barre d'images/s */
       prevSelect = sel;
     }
     pend.dir = in.dir; pend.jumpHeld = in.jumpHeld;
-    pend.jumpPressed |= in.jumpPressed; pend.start |= in.start;
+    pend.jumpPressed |= in.jumpPressed; pend.start |= in.start; pend.select |= in.select;
     if (in.touched) { pend.touched = 1; pend.tx = in.tx; pend.ty = in.ty; }
     Uint64 now = SDL_GetPerformanceCounter();
     acc += (double)(now - prev) / freq; prev = now;
@@ -2448,7 +2611,7 @@ int main(int argc, char **argv) {
     while (acc >= 1 / 60.0) {
       if (robotOn && state == ST_PLAY) { Input bi = bot_input(1); update(&bi); robotT += 1 / 60.0f; }
       else update(&pend);
-      pend.jumpPressed = pend.start = pend.touched = 0;
+      pend.jumpPressed = pend.start = pend.select = pend.touched = 0;
       acc -= 1 / 60.0;
     }
     Uint64 m1 = SDL_GetPerformanceCounter();
@@ -2462,10 +2625,10 @@ int main(int argc, char **argv) {
       int nf = frames ? frames : 1; frames = 0; fpsT0 = now;
       /* Mesure lisible à distance (FTP, tools/deployer-vita.sh) : une ligne
          par seconde, les 120 dernières secondes. */
-      static char hist[120][112]; static int nh;
+      static char hist[120][128]; static int nh;
       static double tFichier; /* durée de la dernière écriture de ce fichier */
-      snprintf(hist[nh % 120], sizeof hist[0], "%u fps=%.1f update=%.2fms render=%.2fms present=%.2fms state=%d level=%d fichier=%.0fms\n",
-               (unsigned)(SDL_GetTicks() / 1000), fps, tUpd / nf, tRen / nf, tPre / nf, state, level + 1, tFichier);
+      snprintf(hist[nh % 120], sizeof hist[0], "%u fps=%.1f update=%.2fms render=%.2fms present=%.2fms state=%d level=%d fichier=%.0fms langue=%s\n",
+               (unsigned)(SDL_GetTicks() / 1000), fps, tUpd / nf, tRen / nf, tPre / nf, state, level + 1, tFichier, LANG_CODE[langue]);
       tUpd = tRen = tPre = 0;
       nh++;
       Uint64 f0 = SDL_GetPerformanceCounter();

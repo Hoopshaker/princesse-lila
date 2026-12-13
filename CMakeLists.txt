@@ -11,7 +11,11 @@ set(VITA_APP_NAME "Princesse Lila")
 set(VITA_TITLEID  "PRLA00001")
 set(VITA_VERSION  "02.00")
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wall -Wno-misleading-indentation")
+# -Os et non -O2 : avec -O2, vita-elf-create plante (« Cannot allocate ... bytes
+# for SCE data at end of segment 0; segment 1 overlaps ») depuis l'ajout des
+# langues ; le jeu n'utilise que 0,2 ms de processeur par image. Si l'erreur
+# revient, changer d'option d'optimisation suffit en général.
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Os -Wall -Wno-misleading-indentation")
 
 add_executable(princesse src/main.c)
 target_link_libraries(princesse
@@ -27,7 +31,7 @@ target_link_libraries(princesse
 
 vita_create_self(eboot.bin princesse UNSAFE)
 
-file(GLOB VOIX RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/voix/*.wav)
+file(GLOB_RECURSE VOIX RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/voix/*.wav) # voix/fr, voix/en, voix/es, bruitages
 set(VOIX_ARGS)
 foreach(f ${VOIX})
   list(APPEND VOIX_ARGS FILE ${CMAKE_SOURCE_DIR}/${f} ${f})

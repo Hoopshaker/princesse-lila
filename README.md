@@ -85,6 +85,20 @@ Test PC : `TRACE=n ./host_test` affiche le trajet du robot dans le niveau n
 Pour ajouter une voix : l'écrire dans `PHRASES` (`gen_assets.py`), l'ajouter à
 `SNAMES` (`src/main.c`) puis `python3 gen_assets.py <nom>` (seulement elle).
 
+## Langues
+
+Le jeu parle français, anglais et espagnol. Au premier lancement, il prend la
+langue de la console (anglais si ce n'est ni le français ni l'espagnol). Sur la
+carte du monde, la roue dentée en haut à droite (ou Select) ouvre l'écran des
+paramètres : trois drapeaux, chaque langue se présente dans sa propre voix ; le
+choix est enregistré dans `ux0:data/princesse/langue.txt` (supprimer ce fichier
+pour revenir à la langue de la console).
+
+Textes : `phrases.py` (même clé dans les trois langues). Voix : français avec
+espeak-ng + mbrola fr4, anglais et espagnol avec SVOX Pico (`pico2wave`, voix
+féminines ; les voix mbrola espagnoles ont des trous). Fichiers dans
+`voix/fr`, `voix/en`, `voix/es` ; bruitages et musique dans `voix/`.
+
 ## Commandes
 
 - Croix directionnelle ou stick gauche : avancer et reculer
@@ -94,8 +108,9 @@ Pour ajouter une voix : l'écrire dans `PHRASES` (`gen_assets.py`), l'ajouter à
 
 ## Remplacer les voix
 
-Un fichier `.wav` posé dans `ux0:data/princesse/voix/` remplace la voix
-d'origine du même nom (par exemple `saute.wav` ou `gagne.wav`). La liste des
+Un fichier `.wav` posé dans `ux0:data/princesse/voix/<langue>/` (`fr`, `en` ou
+`es` ; pour le français, aussi directement dans `ux0:data/princesse/voix/`)
+remplace la voix d'origine du même nom (par exemple `saute.wav` ou `gagne.wav`). La liste des
 noms se trouve dans `voix/` et dans `SNAMES` (`src/main.c`). Les fichiers
 doivent être en WAV PCM ; ils sont convertis automatiquement au chargement.
 
@@ -149,9 +164,11 @@ progression de l'enfant n'est pas touchée.
 ## Régénérer les sons et les images (facultatif)
 
 ```sh
-sudo apt install espeak-ng mbrola mbrola-fr4 ffmpeg
+sudo apt install espeak-ng mbrola mbrola-fr4 libttspico-utils ffmpeg
 pip install pillow
-python3 gen_assets.py
+python3 gen_assets.py            # tout
+python3 gen_assets.py en         # toutes les voix anglaises
+python3 gen_assets.py fr cle     # une seule voix
 ```
 
 ⚠️ Les PNG de `sce_sys/` doivent être des PNG **8 bits avec palette**.

@@ -51,7 +51,11 @@ case "$ACTION" in
     if cmd "quit $TITLE" | grep -q Error; then cmd "quit all"; fi
     sleep 2
     ftp_put "$SORTIE/eboot.bin" "ux0:/app/$TITLE/eboot.bin"
-    for f in "$RACINE"/voix/*.wav; do ftp_put "$f" "ux0:/app/$TITLE/voix/$(basename "$f")"; done
+    # le serveur FTP ne crée pas les dossiers à l'envoi (erreur 550) : MKD d'abord
+    (cd "$RACINE" && find voix -type d) | while read -r d; do
+      curl -sS -Q "MKD ux0:/app/$TITLE/$d" "ftp://$IP:1337/" >/dev/null 2>&1 || true
+    done
+    (cd "$RACINE" && find voix -name '*.wav') | while read -r f; do ftp_put "$RACINE/$f" "ux0:/app/$TITLE/$f"; done
     # en veille, la console répond au FTP mais le jeu ne tourne pas
     cmd "nosleep on"; cmd "screen on"; sleep 2
     cmd "launch $TITLE"

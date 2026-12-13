@@ -10,132 +10,24 @@ os.makedirs(VOIX, exist_ok=True)
 os.makedirs(os.path.join(SYS, "livearea", "contents"), exist_ok=True)
 RATE = 22050
 
-PHRASES = {
-    "bonjour":   "Bonjour ! Je suis la princesse Lila. Aide-moi à ramasser les étoiles !",
-    "choisis":   "Choisis un niveau avec la flèche, puis appuie sur un bouton !",
-    "niveau1":   "Niveau un.",
-    "niveau2":   "Niveau deux.",
-    "niveau3":   "Niveau trois.",
-    "niveau4":   "Niveau quatre.",
-    "niveau5":   "Niveau cinq.",
-    "niveau6":   "Niveau six.",
-    "debut4":    "Attention aux trous ! Saute par-dessus !",
-    "debut5":    "Voici les escargots ! Saute par-dessus, ou saute dessus !",
-    "debut6":    "Monte sur les nuages ! Attends que le nuage arrive, puis avance dessus !",
-    "trou":      "Un trou ! Saute au-dessus du trou !",
-    "escargot":  "Saute par-dessus l'escargot !",
-    "aie":       "Oh, un escargot ! Saute par-dessus !",
-    "attends":   "Attends que le nuage arrive tout près, puis avance dessus !",
-    "boing":     "Boing !",
-    "debut1":    "Appuie sur la flèche pour marcher vers la droite. Va jusqu'au château !",
-    "debut2":    "Attention, des blocs ! Appuie sur un bouton pour sauter !",
-    "debut3":    "Saute sur les marches pour monter tout en haut !",
-    "avance":    "Avance vers la droite, avec la flèche !",
-    "saute":     "Appuie sur un bouton pour sauter !",
-    "plushaut":  "Celui-là est grand ! Reste appuyé sur le bouton pour sauter plus haut !",
-    "monte":     "Saute sur la marche !",
-    "etoile1":   "Une étoile !",
-    "etoile2":   "Bravo !",
-    "etoile3":   "Super !",
-    "etoile4":   "Encore une !",
-    "bienjoue":  "Bien sauté !",
-    "gagne":     "Bravo ! Tu es arrivée au château ! Tu as réussi !",
-    "championne":"Tu as fini tous les niveaux ! Tu es une championne !",
-    "oups":      "Oups ! On recommence ici.",
-    # carte du monde
-    "carte":     "Choisis un monde avec la flèche, puis appuie sur un bouton !",
-    "monde_fini":"Bravo ! Tu as fini tout ce monde ! Tu gagnes un drapeau !",
-    "monde1":    "La prairie !",
-    "monde2":    "Le jardin magique !",
-    "monde3":    "La plage !",
-    "monde4":    "La forêt !",
-    "monde5":    "La montagne de neige !",
-    "monde6":    "Le ciel des étoiles !",
-    "monde7":    "Le château de la nuit !",
-    # monde 3 : la plage
-    "debut13":   "Bienvenue à la plage ! Ramasse les coquillages, et saute par-dessus l'eau !",
-    "debut14":   "Voici des crabes ! Ils marchent vite, de côté. Saute par-dessus, ou saute dessus !",
-    "debut15":   "Des radeaux ! Saute dessus, mais ne reste pas trop longtemps : ils s'enfoncent dans l'eau !",
-    "debut16":   "Plein de radeaux ! Saute de l'un à l'autre, sans t'arrêter !",
-    "debut17":   "Des crabes et des radeaux ! Fais bien attention !",
-    "debut18":   "La grande traversée ! Saute de radeau en radeau jusqu'au château !",
-    "eau":       "Attention à l'eau ! Saute par-dessus !",
-    "radeau":    "Saute sur le radeau !",
-    "vite":      "Vite, saute ! Le radeau s'enfonce !",
-    "crabe":     "Saute par-dessus le crabe !",
-    "plouf":     "Plouf ! On recommence ici.",
-    # monde 4 : la forêt
-    "debut19":   "Bienvenue dans la forêt ! Saute par-dessus les souches et les trous !",
-    "debut20":   "Attention, des troncs roulent vers toi ! Saute par-dessus au bon moment !",
-    "debut21":   "Des feuilles au-dessus des trous ! Marche vite dessus, sans t'arrêter : elles tombent !",
-    "debut22":   "Les feuilles font un escalier ! Saute de feuille en feuille, sans t'arrêter !",
-    "debut23":   "Des feuilles et des troncs ! Tu vas y arriver !",
-    "debut24":   "Le cœur de la forêt ! Montre tout ce que tu sais faire !",
-    "tronc":     "Un tronc arrive ! Saute par-dessus !",
-    "feuille":   "Marche vite sur les feuilles !",
-    "vite_feuille": "Vite, avance ! La feuille va tomber !",
-    # monde 5 : la montagne de neige
-    "debut25":   "Bienvenue à la montagne ! Il neige ! Saute par-dessus les trous !",
-    "debut26":   "Attention, de la glace ! Ça glisse ! Lâche la flèche avant le trou, ou saute !",
-    "debut27":   "Le bonhomme de neige lance des boules ! Saute par-dessus au bon moment !",
-    "debut28":   "Des pingouins glissent sur la glace ! Saute par-dessus, ou saute dessus !",
-    "debut29":   "Des îles de glace au-dessus des trous ! Saute de l'une à l'autre, doucement !",
-    "debut30":   "Le sommet de la montagne ! Tu es presque une grande championne !",
-    "glace":     "Ça glisse ! Lâche la flèche, ou saute !",
-    "boule":     "Une boule de neige arrive ! Saute par-dessus !",
-    "pingouin":  "Saute par-dessus le pingouin !",
-    # monde 6 : le ciel des étoiles
-    "debut31":   "Bienvenue dans le ciel ! Ici, tu sautes très haut et très loin, tout doucement !",
-    "debut32":   "Des planètes ! Saute dessus, elles te font rebondir jusqu'aux étoiles !",
-    "debut33":   "Des étoiles filantes ! Attends qu'elle arrive, monte dessus, et descends de l'autre côté !",
-    "debut34":   "Une très grande tour ! Rebondis sur la planète pour monter tout en haut !",
-    "debut35":   "Des étoiles filantes et des planètes ! Tu sais tout faire !",
-    "debut36":   "La voie lactée ! Le plus beau voyage du ciel !",
-    "planete":   "Saute sur la planète !",
-    "etoile_filante": "Attends l'étoile filante, puis monte dessus !",
-    # monde 7 : le château de la nuit
-    "debut37":   "Bienvenue au château de la nuit ! Monte les marches de pierre !",
-    "debut38":   "Une porte fermée ! Saute sur le gros bouton rouge pour l'ouvrir !",
-    "debut39":   "Il n'y a pas de pont ! Saute sur le bouton rouge, et le pont magique va apparaître !",
-    "debut40":   "Des chauves-souris ! Attends qu'elles montent, puis passe dessous !",
-    "debut41":   "Des boutons et des chauves-souris ! Tu sais tout faire !",
-    "debut42":   "Le grand final ! Tous tes amis t'attendent au château !",
-    "bouton":    "Saute sur le gros bouton rouge !",
-    "clic":      "Clic ! Regarde, c'est ouvert !",
-    "chauve":    "Attends que la chauve-souris monte, puis passe dessous !",
-    "fin":       "Bravo ! Tous tes amis sont au château avec toi ! Tu as fini tout le jeu ! Tu es la plus grande des championnes !",
-    # monde 2
-    "niveau7":   "Niveau sept.",
-    "niveau8":   "Niveau huit.",
-    "niveau9":   "Niveau neuf.",
-    "niveau10":  "Niveau dix.",
-    "niveau11":  "Niveau onze.",
-    "niveau12":  "Niveau douze.",
-    "debut7":    "Voici des champignons rouges ! Marche dessus, ils te font sauter très très haut !",
-    "debut8":    "Des blocs surprise ! Saute sous un bloc jaune, et tape-le avec ta tête !",
-    "debut9":    "Un petit chat s'est perdu. Va le chercher, et ramène-le au château !",
-    "debut10":   "La porte du château est fermée. Il faut trouver la clé. Elle est cachée à gauche !",
-    "debut11":   "Voici des nuages ascenseurs ! Attends que le nuage descende, saute dessus, et il te monte tout en haut !",
-    "debut12":   "Un gros escargot dort devant le château. Saute sur sa coquille pour le réveiller !",
-    "champignon":"Marche sur le champignon rouge !",
-    "surprise":  "Saute sous le bloc jaune !",
-    "chaton":    "Oh, le petit chat ! Il te suit. Allez, au château !",
-    "cle_gauche":"La clé est à gauche. Va vers la gauche !",
-    "cle":       "Bravo, tu as trouvé la clé ! Maintenant, va au château !",
-    "porte":     "La porte est fermée. Il faut d'abord trouver la clé !",
-    "ascenseur": "Attends que le nuage descende, puis saute dessus !",
-    "gros_escargot": "Saute sur la coquille du gros escargot !",
-    "un":        "Un !",
-    "deux":      "Deux !",
-    "trois":     "Trois ! Il est réveillé ! Il te laisse passer !",
-}
+from phrases import LANGUES  # textes dits par le jeu, en français, anglais et espagnol
 
-def tts(name, text):
-    raw = f"/tmp/{name}_raw.wav"
-    subprocess.run(["espeak-ng", "-v", "mb-fr4", "-s", "128", "-p", "60", "-w", raw, text], check=True)
-    out = os.path.join(VOIX, name + ".wav")
+def tts(name, text, langue="fr"):
+    """Une phrase -> voix/<langue>/<name>.wav (mono 22 050 Hz, volume normalisé).
+    Français : espeak-ng + mbrola fr4 (voix d'origine). Anglais et espagnol :
+    SVOX Pico (voix féminines ; en espagnol, les voix mbrola ont des trous)."""
+    raw = f"/tmp/{langue}_{name}_raw.wav"
+    if langue == "fr":
+        subprocess.run(["espeak-ng", "-v", "mb-fr4", "-s", "128", "-p", "60", "-w", raw, text], check=True)
+    else:
+        loc = {"en": "en-US", "es": "es-ES"}[langue]
+        subprocess.run(["pico2wave", "-l", loc, "-w", raw,
+                        f"<pitch level='115'><speed level='88'>{text}</speed></pitch>"], check=True)
+    os.makedirs(os.path.join(VOIX, langue), exist_ok=True)
+    out = os.path.join(VOIX, langue, name + ".wav")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-af",
-                    "loudnorm=I=-16:TP=-2,apad=pad_dur=0.15", "-ar", str(RATE), "-ac", "1",
+                    "loudnorm=I=-16:TP=-2,apad=pad_dur=0.15",
+                    "-ar", str(RATE if langue == "fr" else 16000), "-ac", "1",  # Pico parle en 16 kHz : inutile de grossir
                     "-sample_fmt", "s16", out], check=True)
 
 def write_wav(name, samples):
@@ -244,9 +136,15 @@ def images():
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) > 1:  # python3 gen_assets.py debut7 cle ... : seulement ces voix
-        for k in sys.argv[1:]: tts(k, PHRASES[k])
-        print("ok", len(sys.argv) - 1, "voix"); sys.exit()
-    for k, v in PHRASES.items(): tts(k, v)
+    # python3 gen_assets.py                      : tout (voix des 3 langues, bruitages, images)
+    # python3 gen_assets.py en                    : toutes les voix anglaises
+    # python3 gen_assets.py fr debut7 cle ...      : seulement ces voix françaises
+    args = sys.argv[1:]
+    if args and args[0] in LANGUES:
+        langue, noms = args[0], args[1:] or list(LANGUES[args[0]])
+        for k in noms: tts(k, LANGUES[langue][k], langue)
+        print("ok", len(noms), "voix", langue); sys.exit()
+    for langue, phrases in LANGUES.items():
+        for k, v in phrases.items(): tts(k, v, langue)
     sfx(); images()
-    print("ok", len(os.listdir(VOIX)), "sons")
+    print("ok")
