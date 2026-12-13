@@ -1,0 +1,83 @@
+# Princesse Lila
+
+Jeu homebrew PS Vita pour apprendre les jeux de plateforme à un enfant de 4 ans
+qui ne sait pas encore lire. Toutes les consignes sont vocales. Le jeu n'a ni
+mort, ni chrono, ni game over, et tous les boutons font sauter.
+
+## Niveaux
+
+| # | Thème | Ce qu'on apprend |
+|---|-------|------------------|
+| 1 | Avancer | marcher vers la droite |
+| 2 | Blocs | sauter ; rester appuyé pour sauter plus haut |
+| 3 | Marches | monter sur des plateformes |
+| 4 | Trous | sauter au-dessus du vide (on revient juste avant si on tombe) |
+| 5 | Escargots | sauter par-dessus ou dessus |
+| 6 | Nuages mobiles | attendre le bon moment |
+
+Les niveaux sont décrits en ASCII dans `src/main.c` (tableau `LEVELS`) :
+`#` sol, `B` bloc, `*` étoile, `P` départ, `C` château, `E` escargot,
+`M`/`N` nuage mobile (amplitude de 2 ou 3 cases).
+
+## Commandes
+
+- Croix directionnelle ou stick gauche : avancer et reculer
+- N'importe quel bouton (croix, rond, carré, triangle, L, R) : sauter
+- Start : revenir au menu
+- Menu : choisir une porte à la flèche ou en touchant l'écran avant (le pavé arrière est ignoré)
+
+## Remplacer les voix
+
+Un fichier `.wav` posé dans `ux0:data/princesse/voix/` remplace la voix
+d'origine du même nom (par exemple `saute.wav` ou `gagne.wav`). La liste des
+noms se trouve dans `voix/` et dans `SNAMES` (`src/main.c`). Les fichiers
+doivent être en WAV PCM ; ils sont convertis automatiquement au chargement.
+
+## Arborescence
+
+```
+src/main.c        tout le jeu (C + SDL2), avec un mode test PC (-DHOST)
+gen_assets.py     génère les voix (espeak-ng + mbrola fr4), les bruitages et les images LiveArea
+voix/             fichiers WAV générés (versionnés pour compiler sans espeak)
+sce_sys/          icône, fond et écran de démarrage LiveArea, template.xml
+CMakeLists.txt    compilation VitaSDK et création du .vpk
+```
+
+## Compiler pour la Vita
+
+Prérequis : [VitaSDK](https://vitasdk.org) installé, `$VITASDK` défini et
+`$VITASDK/bin` ajouté au `PATH`.
+
+```sh
+vdpm sdl2                # SDL2 pour Vita
+mkdir build && cd build
+cmake ..
+make                     # produit princesse.vpk
+```
+
+On installe ensuite `princesse.vpk` avec VitaShell. Le Title ID est `PRLA00001`.
+
+## Régénérer les sons et les images (facultatif)
+
+```sh
+sudo apt install espeak-ng mbrola mbrola-fr4 ffmpeg
+pip install pillow
+python3 gen_assets.py
+```
+
+⚠️ Les PNG de `sce_sys/` doivent être des PNG **8 bits avec palette**.
+Un PNG 4 bits ou RGB fait échouer l'installation avec l'erreur
+**0x8010113D**. `gen_assets.py` gère déjà ce point avec sa fonction `save8`.
+Si tu retouches les images à la main, vérifie que l'octet 24 du fichier vaut 8
+et l'octet 25 vaut 3.
+
+## Tester sur PC
+
+```sh
+gcc -O2 -DHOST src/main.c -o host_test $(sdl2-config --cflags --libs) -lm
+SDL_AUDIODRIVER=dummy ./host_test
+```
+
+Le test mesure la hauteur des sauts. Un robot joue ensuite les 6 niveaux et
+vérifie qu'ils sont faisables. Le programme enregistre enfin des captures
+`shot_*.bmp`.

@@ -1,0 +1,5 @@
+build/
+host_test
+shot_*.bmp
+shot_*.png
+*.vpk
