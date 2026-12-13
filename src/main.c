@@ -952,6 +952,9 @@ int main(int argc, char **argv) {
   /* Le SDL2 de VitaSDK embarque aussi un rendu opengles2 (vitaGL) qui passe
      avant GXM et exige libshacccg.suprx : on impose le rendu natif. */
   SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm");
+  /* Imposer un pilote désactive le regroupement des appels de dessin (chaque
+     appel part seul : 33 à 98 ms par image mesurés sur console) : on le rétablit. */
+  SDL_SetHint(SDL_HINT_RENDER_BATCHING, "1");
   SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK);
   SDL_Window *win = SDL_CreateWindow("Princesse", 0, 0, SW, SH, 0);
   R = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
