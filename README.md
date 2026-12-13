@@ -38,6 +38,12 @@ mort, ni chrono, ni game over, et tous les boutons font sauter.
 | 28 | Les pingouins | ennemis rapides qui glissent sur la glace |
 | 29 | Les îles de glace | sauter d'une petite île glissante à l'autre |
 | 30 | Le sommet | tout ce qui précède |
+| 31 | Le ciel | gravité légère : sauts plus hauts, plus longs, plus lents |
+| 32 | Les planètes rebondissantes | rebondir sur une planète pour traverser un grand vide |
+| 33 | Les étoiles filantes | monter sur une plateforme qui traverse le vide |
+| 34 | La grande tour | rebondir sur la planète pour monter tout en haut |
+| 35 | Étoiles et planètes | combiner |
+| 36 | La voie lactée | tout ce qui précède |
 
 Après le titre, une **carte du monde** : une île par monde, reliées par un
 chemin. Flèche gauche/droite : la princesse saute d'île en île et la voix dit
@@ -55,7 +61,11 @@ Les niveaux sont décrits en ASCII dans `src/main.c` (tableau `LEVELS`) :
 arrive au ras de cette case en haut, un petit saut au-dessus du sol en bas),
 `G` gros escargot, `X` crabe, `R` radeau (dans l'eau, 2 cases), `O` lanceur
 de troncs (ils roulent vers la gauche ; boules de neige dans la neige), `L` feuille
-qui tombe (2 cases), `I` glace, `Z` pingouin.
+qui tombe (2 cases), `I` glace, `Z` pingouin, `W` étoile filante (glisse sur 4 cases), `H` planète
+qui fait rebondir.
+
+Test PC : `TRACE=n ./host_test` affiche le trajet du robot dans le niveau n
+(position, hauteur des pieds, plate-forme) pour comprendre un échec.
 
 Pour ajouter une voix : l'écrire dans `PHRASES` (`gen_assets.py`), l'ajouter à
 `SNAMES` (`src/main.c`) puis `python3 gen_assets.py <nom>` (seulement elle).

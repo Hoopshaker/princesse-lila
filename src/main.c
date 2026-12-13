@@ -28,9 +28,10 @@
 /* surprise, 'K' chaton, 'Y' clé, 'V' nuage ascenseur, 'G' gros escargot, */
 /* 'X' crabe, 'R' radeau qui s'enfonce (posé dans l'eau, 2 cases de large), */
 /* 'O' lanceur de troncs qui roulent vers la gauche, 'L' feuille qui tombe, */
-/* 'I' glace (on glisse), 'Z' pingouin ; dans la neige, 'O' lance des boules */
+/* 'I' glace (on glisse), 'Z' pingouin ; dans la neige, 'O' lance des boules, */
+/* 'W' étoile filante (glisse sur 4 cases), 'H' planète qui fait rebondir     */
 /* ------------------------------------------------------------------ */
-static const char *LEVELS[30][ROWS] = {
+static const char *LEVELS[36][ROWS] = {
   { /* 1 : avancer */
     "................................................",
     "................................................",
@@ -361,8 +362,74 @@ static const char *LEVELS[30][ROWS] = {
     "#####IIIIIIIII..########IIIIII..################",
     "##############..##############..################",
   },
+  { /* 31 : le ciel */
+    "................................................",
+    "................................................",
+    "................*...............................",
+    ".................*..............................",
+    "...........*....##....*...........*.............",
+    "................##..........*...................",
+    "..P.............##.....................*..C.....",
+    "##########...########...#########...############",
+    "##########...########...#########...############",
+  },
+  { /* 32 : les planètes rebondissantes */
+    "................................................",
+    "...............*..............*.................",
+    "................................................",
+    ".............*..............*...................",
+    "................................................",
+    "................................................",
+    "..P..*......H.......*......H.........*....C.....",
+    "#########........#######........################",
+    "#########........#######........################",
+  },
+  { /* 33 : les étoiles filantes */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "............*.*...........*.*...................",
+    "..P..*.............*................*.....C.....",
+    "##########W.....########W.....##################",
+    "##########......########......##################",
+  },
+  { /* 34 : la grande tour */
+    "................................................",
+    "....................*.*.*.......................",
+    "...................######.......................",
+    "...................######.......................",
+    "................*..######.......................",
+    "...................######.......................",
+    "..P....*..........H######.....*......*....C.....",
+    "##############.....#############################",
+    "##############.....#############################",
+  },
+  { /* 35 : étoiles et planètes */
+    "................................................",
+    "................................................",
+    ".......................*........................",
+    "................................................",
+    "................................................",
+    "..........*.*......................*.*..........",
+    "..P..............*.....H......*...........C.....",
+    "########W.....######.......######W.....#########",
+    "########......######.......######......#########",
+  },
+  { /* 36 : la voie lactée */
+    "................................................",
+    "................................................",
+    "....................*...........................",
+    "........................*.......................",
+    "........................##......................",
+    ".........*..............##....*.*...............",
+    "..P............*....H...##............*...C.....",
+    "#######W.....####......#####W.....##############",
+    "#######......####......#####......##############",
+  },
 };
-#define NLEVELS 30
+#define NLEVELS 36
 #define NWORLDS (NLEVELS / 6)
 
 /* Un thème par monde : ciel (haut, bas), collines, sol, herbe, décor du fond. */
@@ -370,6 +437,7 @@ typedef struct {
   unsigned char sky0[3], sky1[3], hill[3], hill2[3], dirt[3], spot[3], grass[3], grass2[3];
   int deco;  /* 0 nuages, 1 nuit étoilée, 2 flocons, 3 arbres */
   int water; /* trous remplis d'eau, coquillages à la place des étoiles */
+  int lowgrav; /* gravité légère : sauts plus hauts, plus longs et plus lents */
 } Theme;
 static const Theme THEMES[] = {
   /* 1 la prairie */
@@ -382,6 +450,8 @@ static const Theme THEMES[] = {
   { {140,205,190}, {225,245,215}, {60,145,85}, {80,160,90}, {120,85,60}, {100,70,50}, {75,165,75}, {60,145,62}, 3, 0 },
   /* 5 la montagne de neige */
   { {150,190,235}, {240,246,255}, {235,242,252}, {218,230,246}, {205,218,238}, {185,200,228}, {252,253,255}, {222,232,248}, 2, 0 },
+  /* 6 le ciel des étoiles */
+  { {18,22,70}, {80,60,150}, {55,48,115}, {70,58,135}, {85,72,135}, {68,57,112}, {160,130,230}, {125,100,200}, 1, 0, 1 },
 };
 static int themeW; /* monde dont on dessine le décor */
 
@@ -396,7 +466,7 @@ static Enemy enemies[16];
 static int nEnemies;
 /* nuages mobiles (plateformes) */
 #define PLW 128
-typedef struct { float x, y, x0, range, dx, dy, top, base, sink, leafT, vy; int vert, raft, leaf, falling; } Plat;
+typedef struct { float x, y, x0, range, dx, dy, top, base, sink, leafT, vy; int vert, raft, leaf, falling, star, bounce; } Plat;
 static Plat plats[8];
 static int nPlats, onPlat = -1;
 static int LW, startC, startR, castleC;
@@ -416,6 +486,7 @@ enum { S_BONJOUR, S_CHOISIS, S_NIV1, S_NIV2, S_NIV3, S_NIV4, S_NIV5, S_NIV6,
        S_DEB13, S_DEB14, S_DEB15, S_DEB16, S_DEB17, S_DEB18, S_EAU, S_RADEAU, S_VITE, S_CRABE, S_PLOUF,
        S_DEB19, S_DEB20, S_DEB21, S_DEB22, S_DEB23, S_DEB24, S_TRONC, S_FEUILLE, S_VITE_FEUILLE,
        S_DEB25, S_DEB26, S_DEB27, S_DEB28, S_DEB29, S_DEB30, S_GLACE, S_BOULE, S_PINGOUIN,
+       S_DEB31, S_DEB32, S_DEB33, S_DEB34, S_DEB35, S_DEB36, S_PLANETE, S_ETOILE_FILANTE,
        S_CHAMPIGNON, S_SURPRISE, S_CHATON, S_CLE_GAUCHE, S_CLE, S_PORTE, S_ASCENSEUR, S_GROS, S_UN, S_DEUX, S_TROIS,
        S_TROU, S_ESCARGOT, S_AIE, S_ATTENDS, S_BOING, S_AVANCE, S_SAUTE, S_PLUSHAUT, S_MONTE, S_ET1, S_ET2, S_ET3, S_ET4,
        S_BIENJOUE, S_GAGNE, S_CHAMPIONNE, S_OUPS,
@@ -428,6 +499,7 @@ static const char *SNAMES[S_COUNT] = {
   "debut13","debut14","debut15","debut16","debut17","debut18","eau","radeau","vite","crabe","plouf",
   "debut19","debut20","debut21","debut22","debut23","debut24","tronc","feuille","vite_feuille",
   "debut25","debut26","debut27","debut28","debut29","debut30","glace","boule","pingouin",
+  "debut31","debut32","debut33","debut34","debut35","debut36","planete","etoile_filante",
   "champignon","surprise","chaton","cle_gauche","cle","porte","ascenseur","gros_escargot","un","deux","trois",
   "trou","escargot","aie","attends","boing","avance","saute","plushaut","monte","etoile1","etoile2","etoile3","etoile4",
   "bienjoue","gagne","championne","oups",
@@ -646,6 +718,10 @@ static float px, py, pvx, pvy, walkPh, camX, coyote, jumpBuf, jumpT;
 static int onGround, face = 1, jumpCut, starsTotal, starsGot, starVoice;
 static float hintT, maxX, pushT, checkX, checkY;
 static int jumpsHere, onIce;
+/* « posée » : au sol, ou les pieds pile sur le bord d'une case solide. La
+   collision ne voit le sol qu'une image sur deux (une sur trois en gravité
+   légère) : pour l'affichage et le robot, on regarde ce drapeau. */
+static int standing;
 static float invul, levelT;
 /* monde 2 */
 static float minX, porteT, arcVx;
@@ -709,20 +785,29 @@ static void load_level(int n) {
       }
       if (ch == 'R' && nPlats < 8) { /* radeau : flotte au ras de l'eau, s'enfonce quand on reste dessus */
         Plat *pl = &plats[nPlats++];
+        memset(pl, 0, sizeof *pl);
         pl->x = pl->x0 = c * TILE; pl->y = pl->base = r * TILE - 6; pl->dx = pl->dy = 0;
         pl->vert = 0; pl->raft = 1; pl->sink = 0; pl->leaf = 0;
         grid[r][c] = '.';
       }
+      if (ch == 'H' && nPlats < 8) { /* planète : on rebondit très haut dessus */
+        Plat *pl = &plats[nPlats++];
+        memset(pl, 0, sizeof *pl); pl->bounce = 1; /* immobile */
+        pl->x = pl->x0 = c * TILE - 32; pl->y = pl->base = r * TILE + 12;
+        grid[r][c] = '.';
+      }
       if (ch == 'L' && nPlats < 8) { /* feuille : tient un instant, puis tombe et revient */
         Plat *pl = &plats[nPlats++];
+        memset(pl, 0, sizeof *pl);
         pl->x = pl->x0 = c * TILE; pl->y = pl->base = r * TILE; pl->dx = pl->dy = 0; /* au ras du sol : on y marche */
         pl->vert = pl->raft = 0; pl->leaf = 1; pl->leafT = 0; pl->falling = 0; pl->vy = 0;
         grid[r][c] = '.';
       }
       if (ch == 'O' && nLaunch < 4) { launchX[nLaunch] = c * TILE + 32; launchY[nLaunch] = (r + 1) * TILE; nLaunch++; grid[r][c] = '.'; }
-      if ((ch == 'M' || ch == 'N') && nPlats < 8) {
+      if ((ch == 'M' || ch == 'N' || ch == 'W') && nPlats < 8) {
         Plat *pl = &plats[nPlats++];
-        pl->x = pl->x0 = c * TILE; pl->y = r * TILE; pl->range = (ch == 'M' ? 2 : 3) * TILE; pl->dx = 0;
+        memset(pl, 0, sizeof *pl); pl->star = ch == 'W';
+        pl->x = pl->x0 = c * TILE; pl->y = r * TILE; pl->range = (ch == 'M' ? 2 : ch == 'N' ? 3 : 4) * TILE; pl->dx = 0;
         pl->dy = 0; pl->vert = 0; pl->raft = 0; pl->leaf = 0;
         grid[r][c] = '.';
       }
@@ -730,6 +815,7 @@ static void load_level(int n) {
         /* ascenseur : en haut, le dessus du nuage est au ras de la case 'V' ;
            en bas, il s'arrête un petit saut au-dessus du sol */
         Plat *pl = &plats[nPlats++];
+        memset(pl, 0, sizeof *pl);
         int g = r + 1; while (g < ROWS && LEVELS[n][g][c] != '#' && LEVELS[n][g][c] != 'B') g++;
         pl->x = pl->x0 = c * TILE; pl->top = r * TILE; pl->range = g * TILE - 48 - pl->top;
         pl->y = pl->top + pl->range; pl->dx = pl->dy = 0; pl->vert = 1; pl->raft = 0; pl->leaf = 0;
@@ -803,7 +889,8 @@ static float lift_phase(float t) {
   return 0;
 }
 static int has_raft(void) { for (int i = 0; i < nPlats; i++) if (plats[i].raft) return 1; return 0; }
-static int has_horiz(void) { for (int i = 0; i < nPlats; i++) if (!plats[i].vert && !plats[i].raft && !plats[i].leaf) return 1; return 0; }
+static int has_horiz(void) { for (int i = 0; i < nPlats; i++) if (!plats[i].vert && !plats[i].raft && !plats[i].leaf && !plats[i].bounce) return 1; return 0; }
+static int has_bounce(void) { for (int i = 0; i < nPlats; i++) if (plats[i].bounce) return 1; return 0; }
 static int has_leaf(void) { for (int i = 0; i < nPlats; i++) if (plats[i].leaf) return 1; return 0; }
 static float log_dist(void) { /* tronc qui arrive devant (9999 sinon) */
   float best = 9999;
@@ -838,6 +925,8 @@ static void give_hint(void) {
   else if (log_dist() < 300) say(THEMES[level / 6].deco == 2 ? S_BOULE : S_TRONC);
   else if (onIce && pit_dist() < 200) say(S_GLACE);
   else if (onGround && onPlat < 0 && pit_dist() < 140 && has_leaf()) say(S_FEUILLE);
+  else if (onGround && onPlat < 0 && pit_dist() < 160 && has_bounce()) say(S_PLANETE);
+  else if (onGround && onPlat < 0 && pit_dist() < 140 && THEMES[level / 6].deco == 1 && has_horiz()) say(S_ETOILE_FILANTE);
   else if (onGround && onPlat < 0 && pit_dist() < 140) say(has_raft() ? S_RADEAU : has_horiz() ? S_ATTENDS : THEMES[level / 6].water ? S_EAU : S_TROU);
   else if (enemy_dist() < 220) { int k = nearest_crab(); say(k == 1 ? S_CRABE : k == 2 ? S_PINGOUIN : S_ESCARGOT); }
   else if (h >= 2 && jumpsHere >= 2 && level != 2) say(S_PLUSHAUT);
@@ -856,6 +945,7 @@ static void update_play(const Input *in) {
       pl->dy = ny - pl->y; pl->y = ny;
       continue;
     }
+    if (pl->bounce) { pl->dx = pl->dy = 0; continue; }
     if (pl->leaf) {
       /* 0,7 s debout dessus : elle tremble puis tombe ; elle revient 2,5 s plus tard */
       float ny = pl->y;
@@ -898,14 +988,15 @@ static void update_play(const Input *in) {
   if (in->jumpPressed) jumpBuf = 0.15f;
   if (onGround) coyote = 0.12f;
   if (jumpBuf > 0 && coyote > 0) {
-    pvy = -JUMPV; jumpBuf = 0; coyote = 0; jumpCut = 0; jumpT = 0; onGround = 0;
+    pvy = THEMES[level / 6].lowgrav ? -13.5f : -JUMPV; jumpBuf = 0; coyote = 0; jumpCut = 0; jumpT = 0; onGround = 0;
     sfx(S_SFX_SAUT);
     if (obstacle_ahead()) jumpsHere++;
   }
   jumpT += 1 / 60.0f;
   if (!in->jumpHeld && pvy < 0 && !jumpCut && jumpT > 0.07f) { pvy *= 0.45f; jumpCut = 1; }
   jumpBuf -= 1 / 60.0f; coyote -= 1 / 60.0f;
-  pvy += GRAV; if (pvy > 14) pvy = 14;
+  int lg = THEMES[level / 6].lowgrav;
+  pvy += lg ? 0.42f : GRAV; if (pvy > (lg ? 9 : 14)) pvy = lg ? 9 : 14;
 
   /* déplacement X */
   int blocked = 0;
@@ -957,7 +1048,13 @@ static void update_play(const Input *in) {
       if (pl->raft && pl->sink > 50) continue; /* sous l'eau : on passe au travers */
       if (pl->leaf && pl->falling) continue;
       if (px + PW > pl->x + 4 && px < pl->x + PLW - 4 && prevBottom <= pl->y + 2 + (wasPlat == i ? fabsf(pl->dx) + fabsf(pl->dy) : 0) && py + PH >= pl->y) {
-        py = pl->y - PH; pvy = 0; onGround = 1; onPlat = i; break;
+        py = pl->y - PH; pvy = 0; onGround = 1; onPlat = i;
+        if (pl->bounce) { /* planète : rebond très haut */
+          pvy = THEMES[level / 6].lowgrav ? -17 : -22; onGround = 0; onPlat = -1; jumpCut = 1; jumpT = 0;
+          for (int k = 0; k < 12; k++) spawn(px + PW / 2, pl->y, 0);
+          sfx(S_SFX_SAUT); say_if_free(S_BOING);
+        }
+        break;
       }
     }
   }
@@ -987,7 +1084,11 @@ static void update_play(const Input *in) {
       sfx(S_SFX_SAUT); say_if_free(S_BOING);
     }
   }
-  if (onGround && fabsf(pvx) < 0.1f) walkPh = 0; else if (onGround) walkPh += fabsf(pvx) * 0.06f;
+  {
+    int cs = (int)((px + PW / 2) / TILE), rs = (int)((py + PH + 1) / TILE);
+    standing = onGround || (pvy >= 0 && pvy < 2 && fmodf(py + PH, TILE) < 0.5f && solid(cs, rs));
+  }
+  if (standing && fabsf(pvx) < 0.1f) walkPh = 0; else if (standing) walkPh += fabsf(pvx) * 0.06f;
   if (onGround && onPlat < 0) {
     int cc = (int)((px + PW / 2) / TILE), rr = (int)((py + PH) / TILE);
     if (solid(cc, rr) && solid(cc - 1, rr) && solid(cc + 1, rr)) { checkX = cc * TILE + (TILE - PW) / 2.0f; checkY = py; }
@@ -1132,8 +1233,17 @@ static void draw_back(float cam) {
     skyW = themeW;
   }
   SDL_RenderCopy(R, texSky, NULL, NULL);
+  if (th->deco == 1) { /* nuit : étoiles qui scintillent et lune */
+    float tt = SDL_GetTicks() / 1000.0f;
+    for (int i = 0; i < 50; i++) {
+      float x = fmodf(i * 211 - cam * 0.05f + 9000, SW + 20) - 10, y = fmodf(i * 67, 330) + 10;
+      circle_c(x, y, 1.5f + (i % 3), 255, 255, 230, (int)(150 + 100 * sinf(tt * 2 + i)));
+    }
+    circle_c(820 - cam * 0.03f, 90, 44, 255, 250, 210, 255);
+    circle_c(800 - cam * 0.03f, 78, 40, th->sky0[0], th->sky0[1], th->sky0[2], 255);
+  }
   /* nuages */
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 8 && th->deco != 1; i++) {
     float x = fmodf(i * 330 - cam * 0.15f + 4000, 2640) - 300, y = 60 + (i * 53) % 120;
     circle_c(x, y, 30, 255, 255, 255, 230); circle_c(x + 35, y - 12, 38, 255, 255, 255, 230);
     circle_c(x + 75, y, 30, 255, 255, 255, 230);
@@ -1342,6 +1452,26 @@ static void draw_snowman(float x, float y) {
   col(220, 60, 70); rect(x - 22, y - 62, 44, 8);
 }
 
+static void draw_planet(float x, float y, float t) {
+  /* x, y : coin haut-gauche de la plateforme (PLW de large), y = dessus */
+  float cx = x + PLW / 2, cy = y + 44;
+  float ring[] = { cx - 70, cy + 6, cx + 70, cy - 6, cx + 70, cy, cx - 70, cy + 12 };
+  poly(ring, 4, 250, 200, 120);
+  circle_c(cx, cy, 44, 240, 120, 160, 255);
+  circle_c(cx - 12, cy - 14, 14, 255, 170, 200, 255);
+  circle_c(cx + 16, cy + 10, 8, 210, 90, 140, 255);
+  (void)t;
+}
+
+static void draw_star_plat(float x, float y, float t) {
+  /* étoile filante : traîne derrière, étoile en plate-forme */
+  for (int k = 1; k <= 4; k++) circle_c(x - k * 16 + 30, y + 14, 12 - k * 2, 255, 240, 160, 200 - k * 40);
+  col(255, 215, 70); rect(x + 10, y, PLW - 20, 18);
+  star_c(x + 30, y + 8, 22, t * 60, 255, 230, 90, 255);
+  star_c(x + PLW - 30, y + 8, 22, -t * 60, 255, 230, 90, 255);
+  col(255, 245, 190); rect(x + 14, y + 2, PLW - 28, 4);
+}
+
 static void draw_key(float x, float y, float s) {
   circle_c(x - 10 * s, y, 11 * s, 230, 170, 20, 255);
   circle_c(x - 10 * s, y, 5 * s, 255, 240, 200, 255);
@@ -1418,6 +1548,8 @@ static void draw_world(void) {
     if (x > -160 && x < SW + 20) {
       if (plats[i].raft) draw_raft(x, plats[i].y + OFFY, plats[i].sink);
       else if (plats[i].leaf) draw_leaf(x, plats[i].y + OFFY, plats[i].falling ? 0 : plats[i].leafT / 0.7f);
+      else if (plats[i].bounce) draw_planet(x, plats[i].y + OFFY, t);
+      else if (plats[i].star) draw_star_plat(x, plats[i].y + OFFY, t);
       else draw_cloud_plat(x, plats[i].y + OFFY);
     }
   }
@@ -1517,11 +1649,12 @@ static void draw_hud(void) {
 }
 
 static void draw_menu_door(int i, float x, float y, int sel, float t) {
-  static const int dc[30][3] = { {120,200,120},{90,160,240},{240,140,190},{250,170,70},{170,130,230},{90,200,210},
+  static const int dc[36][3] = { {120,200,120},{90,160,240},{240,140,190},{250,170,70},{170,130,230},{90,200,210},
                                  {230,100,110},{230,180,50},{240,150,90},{150,120,200},{110,170,230},{130,190,110},
                                  {250,170,150},{90,180,220},{240,200,110},{120,200,200},{230,130,120},{110,150,230},
                                  {120,170,90},{150,110,80},{110,190,110},{90,160,120},{170,120,80},{80,140,100},
-                                 {120,160,220},{110,190,230},{150,170,230},{90,120,170},{130,200,220},{170,150,220} };
+                                 {120,160,220},{110,190,230},{150,170,230},{90,120,170},{130,200,220},{170,150,220},
+                                 {70,70,150},{150,80,150},{110,90,190},{90,60,140},{130,100,200},{60,90,170} };
   float w = sel ? 140 : 122, h = sel ? 200 : 178;
   float bx = x - w / 2, by = y - h;
   col(255, 255, 255); rect(bx - 5, by - 5, w + 10, h + 10);
@@ -1578,6 +1711,13 @@ static void draw_menu_door(int i, float x, float y, int sel, float t) {
   case 29: { float a[] = { x - 40, py0 + 44, x + 40, py0 + 44, x, py0 - 20 }; poly(a, 3, 200, 212, 235); }
            { float a[] = { x - 16, py0 + 4, x + 16, py0 + 4, x, py0 - 20 }; poly(a, 3, 255, 255, 255); }
            star_c(x, py0 - 30, 16, t * 30, 255, 225, 60, 255); break;
+  case 30: circle_c(x - 14, py0 + 4, 26, 255, 250, 210, 255); circle_c(x - 2, py0 - 4, 24, 150, 120, 220, 255);
+           star_c(x + 22, py0 + 30, 12, t * 40, 255, 240, 140, 255); break;
+  case 31: draw_planet(x - 64, py0 - 20, t); break;
+  case 32: draw_star_plat(x - 64, py0 + 20, t); break;
+  case 33: draw_planet(x - 64, py0 + 6, t); col(160, 130, 230); rect(x + 26, py0 - 26, 18, 70); break;
+  case 34: draw_star_plat(x - 64, py0 + 34, t); circle_c(x + 20, py0 - 6, 18, 240, 120, 160, 255); break;
+  case 35: for (int k = 0; k < 5; k++) star_c(x - 36 + k * 18, py0 + 20 - (k % 2) * 16, 9, t * 50, 255, 240, 140, 255); break;
   case 11: circle_c(x, py0 + 10, 34, 230, 140, 60, 255); circle_c(x - 2, py0 + 12, 22, 250, 190, 90, 255);
            circle_c(x - 4, py0 + 14, 10, 230, 140, 60, 255); break;
   }
@@ -1597,6 +1737,11 @@ static void draw_island(int w, float x, float y, int sel, float t) {
   case 0: /* fleur */
     for (int k = 0; k < 6; k++) circle_c(x + cosf(k * 1.047f) * 16 * s, y - 8 * s + sinf(k * 1.047f) * 16 * s, 11 * s, 255, 150, 190, 255);
     circle_c(x, y - 8 * s, 10 * s, 255, 220, 60, 255);
+    break;
+  case 5: /* planète et étoiles */
+    circle_c(x, y - 6 * s, 22 * s, 240, 120, 160, 255);
+    { float r2[] = { x - 34 * s, y - 2 * s, x + 34 * s, y - 10 * s, x + 34 * s, y - 6 * s, x - 34 * s, y + 2 * s }; poly(r2, 4, 250, 200, 120); }
+    star_c(x + 22 * s, y - 30 * s, 8 * s, t * 40, 255, 240, 120, 255);
     break;
   case 4: /* sapin enneigé */
     { float a[] = { x - 26 * s, y + 6 * s, x + 26 * s, y + 6 * s, x, y - 30 * s }; poly(a, 3, 50, 120, 80); }
@@ -1645,6 +1790,7 @@ static int debut_voice(int lv) {
   if (lv < 18) return S_DEB13 + lv - 12;
   if (lv < 24) return S_DEB19 + lv - 18;
   if (lv < 30) return S_DEB25 + lv - 24;
+  if (lv < 36) return S_DEB31 + lv - 30;
   return S_AVANCE;
 }
 
@@ -1693,7 +1839,7 @@ static void render(void) {
     draw_world();
     if (catOn) draw_kitten(catX - camX, catY + OFFY, catFound ? trailFace[(trailI - 16) & 63] : -1, t, state == ST_WIN || !catFound);
     if (invul <= 0 || fmodf(invul, 0.2f) < 0.12f)
-      draw_princess(px + PW / 2 - camX, py + PH + OFFY, face, walkPh, !onGround, 1.0f);
+      draw_princess(px + PW / 2 - camX, py + PH + OFFY, face, walkPh, !standing, 1.0f);
     if (hasKey) draw_key(px + PW / 2 - camX, py + OFFY - 28, 0.8f);
     draw_parts(camX);
     draw_hud();
@@ -1813,13 +1959,20 @@ static int leaf_at_edge(float x, float y) {
     if (plats[i].leaf && !plats[i].falling && x >= plats[i].x - 8 && x <= plats[i].x + PLW && fabsf(plats[i].y - y) < 12) return 1;
   return 0;
 }
+/* vrai trou (rien jusqu'en bas) ou simple marche vers le bas ? */
+static int bot_real_pit(float pd) {
+  if (pd > 9000) return 0;
+  int c = (int)((px + PW + pd + 8) / TILE), r0 = (int)((py + PH) / TILE);
+  for (int r = r0; r < ROWS; r++) if (solid(c, r)) return 0;
+  return 1;
+}
 static Input bot_input(int tallMode) {
   Input in = { 0 }; in.dir = 1;
   if (keyOn && !hasKey) in.dir = -1; /* la clé d'abord, à gauche */
   if (onPlat >= 0 && plats[onPlat].vert) {
     /* ascenseur : rester dessus jusqu'en haut, puis avancer */
     in.dir = plats[onPlat].y <= plats[onPlat].top + 0.5f ? 1 : 0;
-  } else if (onGround && onPlat < 0 && has_vert() && obstacle_ahead() >= 3) {
+  } else if (standing && onPlat < 0 && has_vert() && obstacle_ahead() >= 3) {
     /* au pied d'une tour : sauter quand le nuage est en bas, juste au-dessus */
     /* on avance contre la tour (sous le nuage) et on saute quand il est en bas */
     for (int i = 0; i < nPlats; i++) {
@@ -1827,11 +1980,11 @@ static Input bot_input(int tallMode) {
       if (!pl->vert || px + PW < pl->x + 20 || px > pl->x + PLW) continue;
       if (pl->y >= pl->top + pl->range - 0.5f && !bot_hold) { in.jumpPressed = 1; bot_hold = 30; }
     }
-  } else if (bossOn && !bossAwake && onGround && bossX - (px + PW) < 40 && bossX > px && !bot_hold) {
+  } else if (bossOn && !bossAwake && standing && bossX - (px + PW) < 40 && bossX > px && !bot_hold) {
     in.jumpPressed = 1; bot_hold = 30;
-  } else if (onGround && onPlat < 0 && in.dir < 0 && solid((int)((px - 20) / TILE), (int)((py + PH - 1) / TILE)) && !bot_hold) {
+  } else if (standing && onPlat < 0 && in.dir < 0 && solid((int)((px - 20) / TILE), (int)((py + PH - 1) / TILE)) && !bot_hold) {
     in.jumpPressed = 1; bot_hold = 30; /* obstacle à gauche (chemin de la clé) */
-  } else if (onGround && onPlat < 0 && !bot_hold && (int)((py + PH) / TILE) - 3 >= 0
+  } else if (standing && onPlat < 0 && !bot_hold && (int)((py + PH) / TILE) - 3 >= 0
              && grid[(int)((py + PH) / TILE) - 3][(int)((px + PW / 2) / TILE)] == 'Q') {
     in.jumpPressed = 1; bot_hold = 5;  /* bloc surprise juste au-dessus de la tête */
   } else if (onPlat >= 0 && plats[onPlat].raft) {
@@ -1849,14 +2002,20 @@ static Input bot_input(int tallMode) {
     int rr = (int)((pl->y + 1) / TILE);
     in.dir = solid((int)((pl->x + PLW + 6) / TILE), rr) ? 1 : 0;
     if (in.dir == 0 && px + PW < pl->x + PLW - 10) in.dir = 1; /* se placer vers l'avant du nuage */
-  } else if (onGround) {
+  } else if (standing) {
     float pd = pit_dist();
-    if (has_horiz() && pd < 200) {
+    int nuageIci = 0; /* un nuage ou une étoile filante passe-t-il devant CE trou ? */
+    for (int i = 0; i < nPlats; i++) {
+      Plat *q = &plats[i];
+      if (q->vert || q->raft || q->leaf || q->bounce) continue;
+      if (q->x0 <= px + PW + pd + 64 && q->x0 + q->range + PLW >= px + PW + pd) nuageIci = 1;
+    }
+    if (nuageIci && pd < 200) {
       float edge = px + PW + pd;
       int near = 0;
       for (int i = 0; i < nPlats; i++) if (fabsf(plats[i].x - edge) < 6) near = 1;
       if (!near && pd < 24) in.dir = 0;
-    } else if (((pd < 14 && !leaf_at_edge(px + PW + pd, py + PH)) || obstacle_dist() < 30 || enemy_dist() < 70 || log_dist() < 60) && !bot_hold) {
+    } else if (((pd < 14 && bot_real_pit(pd) && !leaf_at_edge(px + PW + pd, py + PH)) || obstacle_dist() < 30 || enemy_dist() < 70 || log_dist() < 60) && !bot_hold) {
       in.jumpPressed = 1; bot_hold = tallMode ? 30 : 5;
     }
   }
@@ -1894,6 +2053,14 @@ int main(int argc, char **argv) {
   for (int n = 0; n < NLEVELS; n++) for (int r = 0; r < ROWS; r++)
     if (strlen(LEVELS[n][r]) != strlen(LEVELS[n][0])) printf("niveau %d ligne %d : largeur incorrecte\n", n + 1, r);
 
+  if (getenv("TRACE")) { /* TRACE=n : trajet du robot dans le niveau n, pour déboguer */
+    int n = atoi(getenv("TRACE")) - 1; load_level(n); state = ST_PLAY; bot_hold = 0;
+    for (int f = 0; f < 60 * 20 && state == ST_PLAY; f++) {
+      Input in = bot_input(1); update(&in); chans[1].s = NULL;
+      if (f % 10 == 0) printf("f=%4d x=%5.0f (col %2d) pieds=%4.0f vy=%5.1f sol=%d plat=%d saut=%d\n", f, px, (int)((px + PW / 2) / TILE), py + PH, pvy, onGround, onPlat, in.jumpPressed);
+    }
+    return 0;
+  }
   /* hauteur de saut : appui bref vs appui long */
   for (int hold = 1; hold <= 2; hold++) {
     load_level(0); state = ST_PLAY;
@@ -1972,12 +2139,14 @@ int main(int argc, char **argv) {
   state = ST_MENU; mapSel = 2; menuSel = 14; shot("shot_menu3.bmp");
   state = ST_MENU; mapSel = 3; menuSel = 19; shot("shot_menu4.bmp");
   state = ST_MENU; mapSel = 4; menuSel = 25; shot("shot_menu5.bmp");
+  state = ST_MENU; mapSel = 5; menuSel = 31; shot("shot_menu6.bmp");
   for (int n = 0; n < NLEVELS; n++) {
     load_level(n); state = ST_PLAY; bot_hold = 0;
-    static const int target[30] = { 400, 1700, 1150, 1180, 1150, 1280, 1350, 1420, 1250, 300, 820, 1980,
+    static const int target[36] = { 400, 1700, 1150, 1180, 1150, 1280, 1350, 1420, 1250, 300, 820, 1980,
                                     700, 700, 960, 900, 1700, 1000,
                                     700, 1500, 850, 1000, 1800, 2000,
-                                    700, 1000, 1500, 1350, 1100, 1650 };
+                                    700, 1000, 1500, 1350, 1100, 1650,
+                                    1050, 780, 780, 1050, 1500, 1250 };
     for (int f = 0; f < 6000 && (px < target[n] || (keyOn && !hasKey)) && state == ST_PLAY; f++) {
       Input in = bot_input(1); update(&in); chans[1].s = NULL;
     }

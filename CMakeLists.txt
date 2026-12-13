@@ -9,7 +9,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "Princesse Lila")
 set(VITA_TITLEID  "PRLA00001")
-set(VITA_VERSION  "01.60")
+set(VITA_VERSION  "01.70")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wall -Wno-misleading-indentation")
 

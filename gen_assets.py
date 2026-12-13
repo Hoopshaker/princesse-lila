@@ -84,6 +84,15 @@ PHRASES = {
     "glace":     "Ça glisse ! Lâche la flèche, ou saute !",
     "boule":     "Une boule de neige arrive ! Saute par-dessus !",
     "pingouin":  "Saute par-dessus le pingouin !",
+    # monde 6 : le ciel des étoiles
+    "debut31":   "Bienvenue dans le ciel ! Ici, tu sautes très haut et très loin, tout doucement !",
+    "debut32":   "Des planètes ! Saute dessus, elles te font rebondir jusqu'aux étoiles !",
+    "debut33":   "Des étoiles filantes ! Attends qu'elle arrive, monte dessus, et descends de l'autre côté !",
+    "debut34":   "Une très grande tour ! Rebondis sur la planète pour monter tout en haut !",
+    "debut35":   "Des étoiles filantes et des planètes ! Tu sais tout faire !",
+    "debut36":   "La voie lactée ! Le plus beau voyage du ciel !",
+    "planete":   "Saute sur la planète !",
+    "etoile_filante": "Attends l'étoile filante, puis monte dessus !",
     # monde 2
     "niveau7":   "Niveau sept.",
     "niveau8":   "Niveau huit.",
