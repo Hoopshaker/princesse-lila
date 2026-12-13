@@ -29,13 +29,14 @@ jobs:
       # vitasdk/vitasdk:latest du 2026-12-13, épinglée (le SDL2 de l'image a changé une fois déjà).
       image: docker.io/vitasdk/vitasdk@sha256:142938830cc5a520572bd8c69f3979079dc8ec3a8abb951dfae4b14fb0165c10
     steps:
-      # L'image VitaSDK n'a pas node : checkout par git.
+      # L'image VitaSDK n'a pas node : checkout par git, historique complet
+      # (le miroir GitHub en a besoin ; le dépôt est petit).
       - name: Checkout
         run: |
           apt-get update -qq && apt-get install -y -qq --no-install-recommends jq
           git init -q src && cd src
           git -c http.extraHeader="Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            fetch -q --depth 1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+            fetch -q "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
       - name: Compiler le .vpk
         run: |
@@ -60,3 +61,32 @@ jobs:
             -d "$(jq -n --arg t "$TAG" --arg c "$GITHUB_SHA" '{tag_name:$t,target_commitish:$c,name:("Princesse Lila "+$t)}')" | jq -r .id)
           curl -sf -X POST -H "$AUTH" -F "attachment=@build/princesse.vpk" \
             "$API/releases/$ID/assets?name=princesse-$V.vpk" | jq -r .browser_download_url
+      # Copie publique pour les catalogues : NeoVitaDB lit la dernière release
+      # GitHub, VitaForge s'en sert aussi. Secret GH_MIRROR_TOKEN (jeton GitHub
+      # à grain fin, Contents en écriture sur ce seul dépôt) et variable
+      # GITHUB_MIRROR_REPO (propriétaire/dépôt). Sans eux, l'étape ne fait rien.
+      - name: Miroir et release GitHub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH: ${{ secrets.GH_MIRROR_TOKEN }}
+          REPO: ${{ vars.GITHUB_MIRROR_REPO }}
+        run: |
+          if [ -z "$GH" ] || [ -z "$REPO" ]; then
+            echo "GH_MIRROR_TOKEN ou GITHUB_MIRROR_REPO absent : miroir GitHub ignoré."
+            exit 0
+          fi
+          cd src
+          git push -q "https://x-access-token:${GH}@github.com/${REPO}.git" "$GITHUB_SHA:refs/heads/main"
+          V=$(sed -nE 's/.*VITA_VERSION +"([0-9.]+)".*/\1/p' CMakeLists.txt)
+          TAG="v$V"
+          API="https://api.github.com/repos/${REPO}"
+          AUTH="Authorization: Bearer $GH"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" "$API/releases/tags/$TAG")" = 200 ]; then
+            echo "Release GitHub $TAG déjà publiée."
+            exit 0
+          fi
+          UP=$(curl -sf -X POST -H "$AUTH" -H 'Accept: application/vnd.github+json' "$API/releases" \
+            -d "$(jq -n --arg t "$TAG" --arg c "$GITHUB_SHA" '{tag_name:$t,target_commitish:$c,name:("Princesse Lila "+$t),prerelease:false}')" \
+            | jq -r .upload_url | sed 's/{.*//')
+          curl -sf -X POST -H "$AUTH" -H 'Content-Type: application/octet-stream' \
+            --data-binary @build/princesse.vpk "$UP?name=princesse-$V.vpk" | jq -r .browser_download_url
