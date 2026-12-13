@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Princesse Lila — un premier jeu de plateforme pour PS Vita</title>
+<meta name="description" content="Jeu de plateforme pour PS Vita pensé pour les enfants de 4 ans qui ne savent pas encore lire : consignes vocales en français, ni mort ni chrono, 42 niveaux en 7 mondes.">
+<meta property="og:title" content="Princesse Lila">
+<meta property="og:description" content="Un premier jeu de plateforme pour les enfants de 4 ans, sur PS Vita. 42 niveaux en 7 mondes, consignes vocales, ni mort ni chrono.">
+<meta property="og:image" content="https://hoopshaker.github.io/princesse-lila/captures/carte.png">
+<link rel="icon" href="icone.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Grandstander:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ciel: #8ec9ff;
+    --ciel-pale: #eef7ff;
+    --herbe: #6cc757;
+    --herbe-fonce: #4fa63f;
+    --rose: #ef6ba8;
+    --rose-fonce: #c94c88;
+    --etoile: #ffd93b;
+    --prune: #3b2a55;
+    --prune-doux: #5f5078;
+    --mer: #78bef0;
+    --titre: "Grandstander", "Trebuchet MS", sans-serif;
+    --texte: "Atkinson Hyperlegible", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    font-family: var(--texte);
+    font-size: 1.125rem;
+    line-height: 1.6;
+    color: var(--prune);
+    background: var(--ciel-pale);
+  }
+  img { max-width: 100%; height: auto; display: block; }
+  a { color: var(--rose-fonce); }
+  a:focus-visible, button:focus-visible { outline: 4px solid var(--etoile); outline-offset: 3px; border-radius: 6px; }
+  h1, h2, h3 { font-family: var(--titre); line-height: 1.1; margin: 0; }
+  .contenu { width: min(1080px, 100% - 2.5rem); margin-inline: auto; }
+  .lisible { max-width: 62ch; }
+
+  /* ---------- en-tête : le ciel du jeu ---------- */
+  .ciel {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(#8ec9ff, #dcefff 78%);
+    padding: 3.5rem 0 0;
+  }
+  .nuage { position: absolute; background: #fff; border-radius: 999px; opacity: .95; }
+  .nuage::before, .nuage::after { content: ""; position: absolute; background: #fff; border-radius: 50%; }
+  .nuage::before { width: 55%; height: 160%; left: 14%; bottom: 20%; }
+  .nuage::after { width: 40%; height: 130%; right: 12%; bottom: 25%; }
+  .n1 { width: 150px; height: 44px; top: 48px; left: 6%; }
+  .n2 { width: 110px; height: 34px; top: 120px; right: 8%; }
+  .n3 { width: 90px; height: 28px; top: 30px; right: 34%; }
+  .entete {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 2.5rem;
+    align-items: center;
+  }
+  .marque { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.25rem; }
+  .marque img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 4px 0 #6aa9e0; image-rendering: pixelated; }
+  .marque span { font-family: var(--titre); font-weight: 600; font-size: 1.05rem; color: var(--prune-doux); }
+  h1 {
+    font-size: clamp(3rem, 8vw, 5.6rem);
+    font-weight: 800;
+    color: var(--rose);
+    letter-spacing: -0.01em;
+    text-shadow: 0 5px 0 #fff, 0 9px 0 rgba(59, 42, 85, .12);
+  }
+  .accroche { font-size: 1.3rem; margin: 1.1rem 0 1.8rem; max-width: 34ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: center; }
+  .bouton {
+    display: inline-block;
+    font-family: var(--titre);
+    font-weight: 800;
+    font-size: 1.25rem;
+    text-decoration: none;
+    color: var(--prune);
+    background: var(--etoile);
+    padding: .8rem 1.5rem;
+    border-radius: 999px;
+    box-shadow: 0 5px 0 #d9ae12;
+    transition: transform .12s, box-shadow .12s;
+  }
+  .bouton:hover { transform: translateY(2px); box-shadow: 0 3px 0 #d9ae12; }
+  .bouton:active { transform: translateY(5px); box-shadow: 0 0 0 #d9ae12; }
+  .lien-doux { font-weight: 700; color: var(--prune); }
+  .version { margin-top: .8rem; font-size: .95rem; color: var(--prune-doux); }
+
+  /* la console */
+  .vita {
+    background: #26232e;
+    border-radius: 90px;
+    padding: 22px 70px;
+    box-shadow: 0 14px 0 rgba(59, 42, 85, .18);
+    transform: rotate(-2deg);
+  }
+  .vita img { border-radius: 6px; aspect-ratio: 960 / 544; width: 100%; }
+
+  /* ---------- la carte du monde (navigation) ---------- */
+  .carte { position: relative; margin-top: 3rem; padding: 1rem 0 2.6rem; }
+  .mer { position: absolute; inset: 42% 0 0; background: var(--mer); }
+  .mer::before {
+    content: ""; position: absolute; left: 0; right: 0; top: -14px; height: 28px;
+    background: radial-gradient(circle at 20px 14px, var(--mer) 14px, transparent 15px) 0 0 / 40px 28px repeat-x;
+  }
+  .iles {
+    position: relative;
+    list-style: none;
+    margin: 0 auto;
+    padding: 0;
+    width: min(1080px, 100% - 1rem);
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: .4rem;
+  }
+  .iles li:nth-child(even) { margin-top: 3.2rem; }
+  .ile { display: grid; justify-items: center; gap: .45rem; text-decoration: none; color: var(--prune); }
+  .ile .rond {
+    width: clamp(64px, 11vw, 112px); aspect-ratio: 1; border-radius: 50%;
+    background-size: cover; background-position: center;
+    border: 5px solid #fff;
+    box-shadow: 0 8px 0 rgba(40, 90, 140, .35);
+    transition: transform .15s;
+  }
+  .ile:hover .rond, .ile:focus-visible .rond { transform: translateY(-6px) scale(1.05); }
+  .ile .nom {
+    font-family: var(--titre); font-weight: 600; font-size: clamp(.8rem, 1.5vw, 1.05rem);
+    background: #fff; padding: .15rem .7rem; border-radius: 999px; text-align: center;
+  }
+  .carte-aide { text-align: center; margin: 1.4rem 0 0; position: relative; color: #fff; font-weight: 700; }
+
+  /* ---------- sections ---------- */
+  section { padding: 4.5rem 0; }
+  h2 { font-size: clamp(2rem, 4.5vw, 3rem); font-weight: 800; color: var(--prune); margin-bottom: 1.2rem; }
+  .principes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.6rem 3rem; margin-top: 2rem; padding: 0; list-style: none; }
+  .principes li { padding-left: 3.2rem; position: relative; }
+  .principes li::before {
+    content: ""; position: absolute; left: 0; top: .15rem; width: 2.2rem; height: 2.2rem;
+    background: var(--etoile);
+    clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  }
+  .principes strong { display: block; font-family: var(--titre); font-size: 1.3rem; font-weight: 800; }
+
+  .mondes { background: #fff; }
+  .monde {
+    display: grid; grid-template-columns: 1.15fr 1fr; gap: 2.5rem; align-items: center;
+    padding: 2.6rem 0; scroll-margin-top: 1rem;
+  }
+  .monde + .monde { border-top: 3px dashed #d6e6f7; }
+  .monde:nth-child(even) .image { order: 2; }
+  .monde .image img { border-radius: 18px; border: 5px solid var(--teinte, var(--herbe)); }
+  .monde h3 { font-size: 2rem; font-weight: 800; color: var(--teinte-texte, var(--herbe-fonce)); margin-bottom: .5rem; }
+  .monde p { margin: 0 0 .8rem; }
+  .monde ol { margin: 0; padding-left: 1.4rem; color: var(--prune-doux); }
+  .monde ol li::marker { font-family: var(--titre); font-weight: 800; color: var(--prune); }
+
+  .installer { background: var(--ciel-pale); }
+  .etapes { counter-reset: etape; list-style: none; padding: 0; margin: 2rem 0 0; display: grid; gap: 1.5rem; }
+  .etapes > li { counter-increment: etape; display: grid; grid-template-columns: 3rem 1fr; gap: 1rem; align-items: start; }
+  .etapes > li::before {
+    content: counter(etape);
+    font-family: var(--titre); font-weight: 800; font-size: 1.5rem;
+    width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center;
+    background: var(--rose); color: #fff;
+  }
+  .etapes h3 { font-size: 1.35rem; margin-bottom: .2rem; }
+  .catalogues { margin: .5rem 0 0; padding-left: 1.2rem; }
+  code { font-size: .95em; background: #fff; padding: .05rem .35rem; border-radius: 6px; }
+
+  .parents { background: #fff; }
+  .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; }
+  .deux h3 { font-size: 1.4rem; margin-bottom: .4rem; }
+  .deux p { margin: 0 0 1.4rem; }
+
+  .english { background: var(--prune); color: #fff; }
+  .english h2 { color: var(--etoile); }
+  .english a { color: var(--etoile); }
+
+  footer { padding: 2.5rem 0 3rem; color: var(--prune-doux); font-size: 1rem; }
+  footer p { margin: .3rem 0; }
+
+  @media (max-width: 820px) {
+    .entete, .monde, .deux, .principes { grid-template-columns: 1fr; }
+    .monde:nth-child(even) .image { order: 0; }
+    .vita { border-radius: 50px; padding: 14px 40px; }
+    .iles { grid-template-columns: repeat(4, 1fr); row-gap: 1.2rem; }
+    .iles li:nth-child(even) { margin-top: 1.6rem; }
+    .mer { inset: 30% 0 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="ciel">
+  <div class="nuage n1"></div><div class="nuage n2"></div><div class="nuage n3"></div>
+  <div class="contenu entete">
+    <div>
+      <div class="marque"><img src="icone.png" alt="" width="64" height="64"><span>Jeu homebrew pour PS Vita</span></div>
+      <h1>Princesse Lila</h1>
+      <p class="accroche">Un premier jeu de plateforme pour les enfants de 4 ans qui ne savent pas encore lire. Une voix explique tout, on ne perd jamais.</p>
+      <div class="actions">
+        <a class="bouton" href="https://github.com/Hoopshaker/princesse-lila/releases/latest">Télécharger le jeu</a>
+        <a class="lien-doux" href="https://github.com/Hoopshaker/princesse-lila">Voir le code sur GitHub</a>
+      </div>
+      <p class="version">Fichier <code>.vpk</code> à installer sur une PS Vita avec HENkaku.</p>
+    </div>
+    <div class="vita"><img src="captures/titre.png" alt="Écran titre : la princesse Lila, en robe rose et couronne dorée, sous des étoiles." width="960" height="544"></div>
+  </div>
+
+  <nav class="carte" aria-label="Les sept mondes">
+    <div class="mer"></div>
+    <ul class="iles">
+      <li><a class="ile" href="#prairie"><span class="rond" style="background-image:url(captures/prairie.png)"></span><span class="nom">La prairie</span></a></li>
+      <li><a class="ile" href="#jardin"><span class="rond" style="background-image:url(captures/champignons.png)"></span><span class="nom">Le jardin magique</span></a></li>
+      <li><a class="ile" href="#plage"><span class="rond" style="background-image:url(captures/radeaux.png)"></span><span class="nom">La plage</span></a></li>
+      <li><a class="ile" href="#foret"><span class="rond" style="background-image:url(captures/foret.png)"></span><span class="nom">La forêt</span></a></li>
+      <li><a class="ile" href="#neige"><span class="rond" style="background-image:url(captures/neige.png)"></span><span class="nom">La montagne de neige</span></a></li>
+      <li><a class="ile" href="#ciel"><span class="rond" style="background-image:url(captures/ciel.png)"></span><span class="nom">Le ciel des étoiles</span></a></li>
+      <li><a class="ile" href="#chateau"><span class="rond" style="background-image:url(captures/chateau.png)"></span><span class="nom">Le château de la nuit</span></a></li>
+    </ul>
+    <p class="carte-aide">42 niveaux en 7 mondes, comme sur la carte du jeu. Touchez une île pour la découvrir.</p>
+  </nav>
+</header>
+
+<main>
+  <section>
+    <div class="contenu">
+      <h2>Pensé pour les tout-petits</h2>
+      <p class="lisible">Les jeux de plateforme demandent beaucoup à la fois : avancer, sauter au bon moment, éviter, attendre. Princesse Lila les apprend un par un, avec un seul nouveau geste par niveau.</p>
+      <ul class="principes">
+        <li><strong>Rien à lire</strong>Toutes les consignes sont dites à voix haute, en français. Si l'enfant bloque, la voix l'aide : « Saute par-dessus le crabe ! ».</li>
+        <li><strong>On ne perd jamais</strong>Ni mort, ni chrono, ni game over. Une chute ramène simplement la princesse un peu avant.</li>
+        <li><strong>Tous les boutons sautent</strong>Croix, rond, carré, triangle, L, R : n'importe quel bouton fait sauter. La flèche ou le stick fait avancer.</li>
+        <li><strong>Des récompenses visibles</strong>Une couronne sur chaque niveau fini, un drapeau sur chaque monde terminé. La progression est enregistrée.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mondes">
+    <div class="contenu">
+      <h2>Les sept mondes</h2>
+
+      <article class="monde" id="prairie" style="--teinte:#6cc757;--teinte-texte:#3f8f31">
+        <div class="image"><img src="captures/prairie.png" alt="La prairie : la princesse monte des marches de blocs colorés." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>La prairie</h3>
+          <p>Les bases, dans l'ordre où un enfant les découvre.</p>
+          <ol><li>Avancer jusqu'au château</li><li>Sauter, et rester appuyé pour sauter plus haut</li><li>Monter des marches</li><li>Sauter au-dessus des trous</li><li>Passer les escargots</li><li>Attendre le nuage qui bouge</li></ol>
+        </div>
+      </article>
+
+      <article class="monde" id="jardin" style="--teinte:#e65a6a;--teinte-texte:#c33a4d">
+        <div class="image"><img src="captures/champignons.png" alt="Le jardin magique : un champignon rouge fait rebondir la princesse au-dessus d'un mur." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>Le jardin magique</h3>
+          <p>Des objets qui aident, et des petites missions.</p>
+          <ol><li>Rebondir sur les champignons</li><li>Taper les blocs surprise par en dessous</li><li>Ramener un petit chat qui suit la princesse</li><li>Chercher la clé, cachée à gauche</li><li>Monter sur les nuages ascenseurs</li><li>Réveiller le gros escargot endormi</li></ol>
+        </div>
+      </article>
+
+      <article class="monde" id="plage" style="--teinte:#78bef0;--teinte-texte:#2f7fbf">
+        <div class="image"><img src="captures/radeaux.png" alt="La plage : des radeaux flottent sur l'eau entre deux bandes de sable." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>La plage</h3>
+          <p>Ne pas s'attarder : les radeaux s'enfoncent doucement quand on reste dessus.</p>
+          <ol><li>Sauter les trous d'eau, ramasser les coquillages</li><li>Passer les crabes, plus rapides</li><li>Traverser sur un radeau</li><li>Enchaîner plusieurs radeaux</li><li>Crabes et radeaux</li><li>La grande traversée</li></ol>
+        </div>
+      </article>
+
+      <article class="monde" id="foret" style="--teinte:#4f9a5a;--teinte-texte:#357a3f">
+        <div class="image"><img src="captures/foret.png" alt="La forêt : un pont de feuilles au-dessus d'un trou, de grands arbres au fond." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>La forêt</h3>
+          <p>Le bon moment : des troncs roulent vers la princesse, des feuilles tombent si on s'arrête.</p>
+          <ol><li>Souches et petits trous</li><li>Sauter les troncs qui roulent</li><li>Traverser un pont de feuilles</li><li>Feuilles en escalier</li><li>Troncs et feuilles</li><li>Le cœur de la forêt</li></ol>
+        </div>
+      </article>
+
+      <article class="monde" id="neige" style="--teinte:#a8cdf0;--teinte-texte:#3c74ad">
+        <div class="image"><img src="captures/neige.png" alt="La montagne de neige : la princesse glisse sur la glace vers un trou." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>La montagne de neige</h3>
+          <p>Contrôler sa vitesse : sur la glace, on glisse, il faut lâcher la flèche à temps.</p>
+          <ol><li>Sauter dans la neige</li><li>Glisser sur la glace</li><li>Sauter les boules de neige</li><li>Passer les pingouins</li><li>Sauter d'île de glace en île de glace</li><li>Le sommet</li></ol>
+        </div>
+      </article>
+
+      <article class="monde" id="ciel" style="--teinte:#8c6ad0;--teinte-texte:#6a48b0">
+        <div class="image"><img src="captures/ciel.png" alt="Le ciel des étoiles : une planète à anneaux flotte au-dessus du vide, la nuit." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>Le ciel des étoiles</h3>
+          <p>Des sauts différents : la gravité est légère, on saute plus haut et plus loin, tout doucement.</p>
+          <ol><li>Sauter en gravité légère</li><li>Rebondir sur les planètes</li><li>Monter sur une étoile filante</li><li>Grimper la grande tour</li><li>Étoiles et planètes</li><li>La voie lactée</li></ol>
+        </div>
+      </article>
+
+      <article class="monde" id="chateau" style="--teinte:#5b4a86;--teinte-texte:#4a3a73">
+        <div class="image"><img src="captures/final.png" alt="Le château de la nuit : le chaton, l'escargot, le crabe et le pingouin attendent la princesse devant le château." loading="lazy" width="960" height="544"></div>
+        <div>
+          <h3>Le château de la nuit</h3>
+          <p>Cause et effet : de gros boutons ouvrent les portes et font apparaître des ponts. À la fin, tous les amis rencontrés attendent la princesse au château.</p>
+          <ol><li>Monter les marches de pierre</li><li>Ouvrir une porte avec un bouton</li><li>Faire apparaître un pont</li><li>Passer sous les chauves-souris</li><li>Boutons et chauves-souris</li><li>Le grand final</li></ol>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="installer" id="installer">
+    <div class="contenu">
+      <h2>Installer le jeu</h2>
+      <p class="lisible">Il faut une PS Vita avec HENkaku (ou Ensō) et l'option « homebrew non sécurisés » activée dans les réglages de HENkaku.</p>
+      <ol class="etapes">
+        <li><div><h3>Par un catalogue homebrew</h3>Le jeu est proposé dans les catalogues de la scène Vita. Depuis la console, cherchez « Princesse Lila » :
+          <ul class="catalogues"><li>NeoVitaDB Downloader (catalogue de test pour l'instant)</li><li>VitaForge, VitaDB et PSVitaAlive (demandes en cours)</li></ul></div></li>
+        <li><div><h3>Ou à la main</h3>Téléchargez le fichier <code>.vpk</code> de la <a href="https://github.com/Hoopshaker/princesse-lila/releases/latest">dernière version</a>, copiez-le sur la console (USB ou FTP de VitaShell), puis ouvrez-le dans VitaShell pour l'installer.</div></li>
+        <li><div><h3>Jouez</h3>Lancez Princesse Lila depuis l'écran d'accueil. La voix accueille l'enfant et lui explique quoi faire.</div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="parents">
+    <div class="contenu">
+      <h2>Pour les parents</h2>
+      <div class="deux">
+        <div>
+          <h3>Votre voix dans le jeu</h3>
+          <p>Chaque phrase est un fichier son. Déposez un enregistrement <code>.wav</code> du même nom dans <code>ux0:data/princesse/voix/</code> et le jeu l'utilisera à la place de la voix d'origine : « Bravo ! » peut être dit par vous.</p>
+          <h3>Sans connexion, sans publicité</h3>
+          <p>Le jeu ne se connecte à rien et ne contient ni publicité ni achat. Tous les mondes sont ouverts dès le départ.</p>
+        </div>
+        <div>
+          <h3>Comment il est fait</h3>
+          <p>Le jeu est écrit en C avec SDL2 et tourne à 60 images par seconde. Le code a été écrit presque entièrement par une IA (Claude Code), à partir de l'idée, des choix et des essais sur console de l'auteur. Chaque version est jouée de bout en bout par un robot de test avant d'être publiée.</p>
+          <h3>Code source</h3>
+          <p>Tout est sur <a href="https://github.com/Hoopshaker/princesse-lila">GitHub</a>, y compris les niveaux, dessinés en texte dans le code.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="english" lang="en">
+    <div class="contenu lisible">
+      <h2>In English</h2>
+      <p>Princesse Lila is an original PS Vita homebrew platformer for children around 4 years old who cannot read yet. All instructions are spoken in French; there is no death, no timer and no game over, and every button jumps. 42 short levels in 7 worlds teach one idea at a time. Title ID <code>PRLA00001</code>; get the VPK from the <a href="https://github.com/Hoopshaker/princesse-lila/releases/latest">latest release</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="contenu">
+    <p>Princesse Lila, jeu homebrew non officiel pour PS Vita. PlayStation et PS Vita sont des marques de Sony Interactive Entertainment.</p>
+    <p><a href="https://github.com/Hoopshaker/princesse-lila">Code source et versions sur GitHub</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

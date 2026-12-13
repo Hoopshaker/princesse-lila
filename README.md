@@ -1,5 +1,7 @@
 # Princesse Lila
 
+Site du jeu : https://hoopshaker.github.io/princesse-lila/ (fichiers dans `docs/`, publié par GitHub Pages depuis le miroir).
+
 Jeu homebrew PS Vita pour apprendre les jeux de plateforme à un enfant de 4 ans,
 en 7 mondes de 6 niveaux
 qui ne sait pas encore lire. Toutes les consignes sont vocales. Le jeu n'a ni
