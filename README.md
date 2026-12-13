@@ -81,3 +81,15 @@ SDL_AUDIODRIVER=dummy ./host_test
 Le test mesure la hauteur des sauts. Un robot joue ensuite les 6 niveaux et
 vérifie qu'ils sont faisables. Le programme enregistre enfin des captures
 `shot_*.bmp`.
+
+## CI
+
+`.forgejo/workflows/ci.yml`, à chaque push sur `main` : test PC (le robot doit
+finir les 6 niveaux), compilation du `.vpk` dans l'image VitaSDK épinglée, puis
+release Forgejo `v<VITA_VERSION>` avec le `.vpk` si cette version n'existe pas
+encore. Pour publier une nouvelle version, monter `VITA_VERSION` dans
+`CMakeLists.txt`.
+
+Le SDL2 actuel de VitaSDK embarque un rendu OpenGL (vitaGL) : le jeu impose le
+rendu natif `VITA gxm` (`main.c`) et lie vitaGL avec un stub faible de
+`libshacccg`, pour démarrer sans ce module sur la console.

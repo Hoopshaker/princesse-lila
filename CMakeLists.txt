@@ -15,7 +15,11 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wall -Wno-misleading-indentation")
 
 add_executable(princesse src/main.c)
 target_link_libraries(princesse
-  SDL2 m
+  SDL2
+  # Dépendances du SDL2 récent de VitaSDK (rendu vitaGL inutilisé, cf. main.c).
+  # Stub faible : le jeu démarre sans libshacccg.suprx.
+  vitaGL vitashark mathneon SceShaccCg_stub_weak SceShaccCgExt taihen_stub SceProcessmgr_stub stdc++
+  m
   SceDisplay_stub SceCtrl_stub SceAudio_stub SceAudioIn_stub SceSysmodule_stub SceGxm_stub
   SceCommonDialog_stub SceAppUtil_stub SceTouch_stub SceHid_stub SceMotion_stub
   SceIme_stub SceAppMgr_stub ScePower_stub SceKernelDmacMgr_stub SceIofilemgr_stub pthread

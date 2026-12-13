@@ -898,6 +898,9 @@ int main(int argc, char **argv) {
 int main(int argc, char **argv) {
   (void)argc; (void)argv;
   SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+  /* Le SDL2 de VitaSDK embarque aussi un rendu opengles2 (vitaGL) qui passe
+     avant GXM et exige libshacccg.suprx : on impose le rendu natif. */
+  SDL_SetHint(SDL_HINT_RENDER_DRIVER, "VITA gxm");
   SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK);
   SDL_Window *win = SDL_CreateWindow("Princesse", 0, 0, SW, SH, 0);
   R = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);

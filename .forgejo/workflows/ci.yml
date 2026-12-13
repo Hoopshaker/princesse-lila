@@ -1,0 +1,62 @@
+name: CI
+
+# À chaque push sur main : test PC (le robot joue les 6 niveaux), compilation
+# du .vpk avec VitaSDK, puis release Forgejo v<VITA_VERSION> (CMakeLists.txt)
+# si cette version n'est pas encore publiée. Monter VITA_VERSION = nouvelle release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-pc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gcc libc6-dev libsdl2-dev
+      - run: gcc -O2 -Wall -DHOST src/main.c -o host_test $(sdl2-config --cflags --libs) -lm
+      - name: Le robot termine les 6 niveaux
+        run: |
+          SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 600 ./host_test | tee robot.txt
+          test "$(grep -cE '^niveau [1-6] terminé .*: oui' robot.txt)" -eq 6
+
+  vpk:
+    needs: test-pc
+    runs-on: ubuntu-latest
+    container:
+      # vitasdk/vitasdk:latest du 2026-12-13, épinglée (le SDL2 de l'image a changé une fois déjà).
+      image: docker.io/vitasdk/vitasdk@sha256:142938830cc5a520572bd8c69f3979079dc8ec3a8abb951dfae4b14fb0165c10
+    steps:
+      # L'image VitaSDK n'a pas node : checkout par git.
+      - name: Checkout
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends jq
+          git init -q src && cd src
+          git -c http.extraHeader="Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            fetch -q --depth 1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Compiler le .vpk
+        run: |
+          cd src && mkdir build && cd build
+          cmake .. && make
+          ls -la princesse.vpk
+      - name: Release Forgejo
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd src
+          V=$(sed -nE 's/.*VITA_VERSION +"([0-9.]+)".*/\1/p' CMakeLists.txt)
+          TAG="v$V"
+          API="${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}"
+          AUTH="Authorization: token $TOKEN"
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" "$API/releases/tags/$TAG")" = 200 ]; then
+            echo "Release $TAG déjà publiée : rien à faire (monter VITA_VERSION pour en créer une)."
+            exit 0
+          fi
+          ID=$(curl -sf -X POST -H "$AUTH" -H 'Content-Type: application/json' "$API/releases" \
+            -d "$(jq -n --arg t "$TAG" --arg c "$GITHUB_SHA" '{tag_name:$t,target_commitish:$c,name:("Princesse Lila "+$t)}')" | jq -r .id)
+          curl -sf -X POST -H "$AUTH" -F "attachment=@build/princesse.vpk" \
+            "$API/releases/$ID/assets?name=princesse-$V.vpk" | jq -r .browser_download_url
