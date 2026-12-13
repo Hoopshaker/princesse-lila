@@ -1,6 +1,7 @@
 # Princesse Lila
 
-Jeu homebrew PS Vita pour apprendre les jeux de plateforme à un enfant de 4 ans
+Jeu homebrew PS Vita pour apprendre les jeux de plateforme à un enfant de 4 ans,
+en 7 mondes de 6 niveaux
 qui ne sait pas encore lire. Toutes les consignes sont vocales. Le jeu n'a ni
 mort, ni chrono, ni game over, et tous les boutons font sauter.
 
@@ -44,6 +45,12 @@ mort, ni chrono, ni game over, et tous les boutons font sauter.
 | 34 | La grande tour | rebondir sur la planète pour monter tout en haut |
 | 35 | Étoiles et planètes | combiner |
 | 36 | La voie lactée | tout ce qui précède |
+| 37 | Le château de la nuit | marches de pierre et petits trous |
+| 38 | Les boutons | sauter sur un gros bouton rouge ouvre la porte |
+| 39 | Les ponts magiques | le bouton fait apparaître un pont (visible en transparence) |
+| 40 | Les chauves-souris | attendre qu'elles remontent pour passer dessous |
+| 41 | Boutons et chauves-souris | combiner |
+| 42 | Le grand final | tous les amis rencontrés attendent la princesse au château |
 
 Après le titre, une **carte du monde** : une île par monde, reliées par un
 chemin. Flèche gauche/droite : la princesse saute d'île en île et la voix dit
@@ -62,7 +69,8 @@ arrive au ras de cette case en haut, un petit saut au-dessus du sol en bas),
 `G` gros escargot, `X` crabe, `R` radeau (dans l'eau, 2 cases), `O` lanceur
 de troncs (ils roulent vers la gauche ; boules de neige dans la neige), `L` feuille
 qui tombe (2 cases), `I` glace, `Z` pingouin, `W` étoile filante (glisse sur 4 cases), `H` planète
-qui fait rebondir.
+qui fait rebondir, `T` gros bouton (ouvre les portes `D` et fait apparaître les
+ponts `A` jusqu'au bouton suivant), `v` chauve-souris.
 
 Test PC : `TRACE=n ./host_test` affiche le trajet du robot dans le niveau n
 (position, hauteur des pieds, plate-forme) pour comprendre un échec.

@@ -93,6 +93,17 @@ PHRASES = {
     "debut36":   "La voie lactée ! Le plus beau voyage du ciel !",
     "planete":   "Saute sur la planète !",
     "etoile_filante": "Attends l'étoile filante, puis monte dessus !",
+    # monde 7 : le château de la nuit
+    "debut37":   "Bienvenue au château de la nuit ! Monte les marches de pierre !",
+    "debut38":   "Une porte fermée ! Saute sur le gros bouton rouge pour l'ouvrir !",
+    "debut39":   "Il n'y a pas de pont ! Saute sur le bouton rouge, et le pont magique va apparaître !",
+    "debut40":   "Des chauves-souris ! Attends qu'elles montent, puis passe dessous !",
+    "debut41":   "Des boutons et des chauves-souris ! Tu sais tout faire !",
+    "debut42":   "Le grand final ! Tous tes amis t'attendent au château !",
+    "bouton":    "Saute sur le gros bouton rouge !",
+    "clic":      "Clic ! Regarde, c'est ouvert !",
+    "chauve":    "Attends que la chauve-souris monte, puis passe dessous !",
+    "fin":       "Bravo ! Tous tes amis sont au château avec toi ! Tu as fini tout le jeu ! Tu es la plus grande des championnes !",
     # monde 2
     "niveau7":   "Niveau sept.",
     "niveau8":   "Niveau huit.",
