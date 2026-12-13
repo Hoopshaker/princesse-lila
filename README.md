@@ -5,6 +5,11 @@ en 7 mondes de 6 niveaux
 qui ne sait pas encore lire. Toutes les consignes sont vocales. Le jeu n'a ni
 mort, ni chrono, ni game over, et tous les boutons font sauter.
 
+![Carte du monde](docs/captures/carte.png)
+![Champignons](docs/captures/champignons.png)
+![Radeaux](docs/captures/radeaux.png)
+![Grand final](docs/captures/final.png)
+
 ## Niveaux
 
 | # | Thème | Ce qu'on apprend |
