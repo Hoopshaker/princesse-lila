@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef HOST
+#include <psp2/power.h>
+#endif
 
 #define SW 960
 #define SH 544
@@ -577,6 +580,49 @@ static void draw_back(float cam) {
 static void draw_snail(float x, float y, int dir, float t, float squash);
 static void draw_cloud_plat(float x, float y);
 
+#define CHUNK 1024
+#define NCHUNK ((MAXW * TILE + CHUNK - 1) / CHUNK)
+static SDL_Texture *terrain[NCHUNK];
+static int terrainLevel = -1;
+
+static void draw_tile(int c, int r, float x, float y) {
+  char ch = grid[r][c];
+  if (ch == '#') {
+    col(170, 110, 70); rect(x, y, TILE, TILE);
+    col(150, 95, 60); rect(x + 10, y + 30, 10, 8); rect(x + 40, y + 46, 12, 8);
+    if (r == 0 || !solid(c, r - 1)) {
+      col(110, 200, 90); rect(x, y, TILE, 16);
+      col(90, 180, 70); rect(x, y + 14, TILE, 4);
+    }
+  } else if (ch == 'B') {
+    static const int bc[4][3] = { {235,90,90},{80,150,235},{250,200,60},{110,200,110} };
+    const int *k = bc[(c * 7 + r * 3) % 4];
+    col(k[0] * 3 / 4, k[1] * 3 / 4, k[2] * 3 / 4); rect(x + 1, y + 1, TILE - 2, TILE - 2);
+    col(k[0], k[1], k[2]); rect(x + 5, y + 5, TILE - 10, TILE - 10);
+    circle_c(x + 32, y + 32, 10, 255, 255, 255, 120);
+  }
+}
+
+/* Le sol et les blocs ne changent pas pendant un niveau (seules les étoiles
+   disparaissent, elles restent dessinées à part). */
+static void build_terrain(void) {
+  for (int k = 0; k < NCHUNK; k++) {
+    if (!terrain[k]) {
+      terrain[k] = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, CHUNK, ROWS * TILE);
+      SDL_SetTextureBlendMode(terrain[k], SDL_BLENDMODE_BLEND);
+      SDL_SetTextureScaleMode(terrain[k], SDL_ScaleModeNearest);
+    }
+    SDL_SetRenderTarget(R, terrain[k]);
+    SDL_SetRenderDrawColor(R, 0, 0, 0, 0);
+    SDL_RenderClear(R);
+    for (int r = 0; r < ROWS; r++)
+      for (int c = k * CHUNK / TILE; c < (k + 1) * CHUNK / TILE && c < LW; c++)
+        draw_tile(c, r, c * TILE - k * CHUNK, r * TILE);
+  }
+  SDL_SetRenderTarget(R, NULL);
+  terrainLevel = level;
+}
+
 static void draw_world(void) {
   float t = SDL_GetTicks() / 1000.0f;
   int cFirst = (int)(camX / TILE) - 1, cLast = cFirst + SW / TILE + 3;
@@ -598,7 +644,10 @@ static void draw_world(void) {
   float flag[] = { kx + 99, ky - 60, kx + 140, ky - 50 + wave, kx + 99, ky - 36 };
   poly(flag, 3, 255, 200, 40);
 
-  for (int i = 0; i < nPlats; i++) draw_cloud_plat(plats[i].x - camX, plats[i].y + OFFY);
+  for (int i = 0; i < nPlats; i++) {
+    float x = plats[i].x - camX;
+    if (x > -160 && x < SW + 20) draw_cloud_plat(x, plats[i].y + OFFY);
+  }
   for (int i = 0; i < nEnemies; i++) {
     Enemy *e = &enemies[i];
     if (e->alive) draw_snail(e->x - camX, e->y + OFFY, e->dir, t + i, 0);
@@ -607,25 +656,20 @@ static void draw_world(void) {
       draw_snail(e->x - camX, e->y + OFFY - k * 300, e->dir, t, 1);
     }
   }
+  /* Sol et blocs : une texture par tranche de CHUNK pixels, dessinée une fois
+     par niveau (des centaines d'appels de dessin par image sinon). */
+  if (terrainLevel != level) build_terrain();
+  for (int k = 0; k < NCHUNK; k++) {
+    float x = k * CHUNK - camX;
+    if (x >= SW || x + CHUNK <= 0) continue;
+    SDL_FRect f = { x, OFFY, CHUNK, ROWS * TILE };
+    SDL_RenderCopyF(R, terrain[k], NULL, &f);
+  }
   for (int r = 0; r < ROWS; r++)
     for (int c = cFirst; c <= cLast; c++) {
       if (c < 0 || c >= LW) continue;
       float x = c * TILE - camX, y = r * TILE + OFFY;
-      char ch = grid[r][c];
-      if (ch == '#') {
-        col(170, 110, 70); rect(x, y, TILE, TILE);
-        col(150, 95, 60); rect(x + 10, y + 30, 10, 8); rect(x + 40, y + 46, 12, 8);
-        if (r == 0 || !solid(c, r - 1)) {
-          col(110, 200, 90); rect(x, y, TILE, 16);
-          col(90, 180, 70); rect(x, y + 14, TILE, 4);
-        }
-      } else if (ch == 'B') {
-        static const int bc[4][3] = { {235,90,90},{80,150,235},{250,200,60},{110,200,110} };
-        const int *k = bc[(c * 7 + r * 3) % 4];
-        col(k[0] * 3 / 4, k[1] * 3 / 4, k[2] * 3 / 4); rect(x + 1, y + 1, TILE - 2, TILE - 2);
-        col(k[0], k[1], k[2]); rect(x + 5, y + 5, TILE - 10, TILE - 10);
-        circle_c(x + 32, y + 32, 10, 255, 255, 255, 120);
-      } else if (ch == '*') {
+      if (grid[r][c] == '*') {
         float b = sinf(t * 3 + c) * 5;
         star_c(x + 32, y + 32 + b, 30, sinf(t * 2 + c) * 12, 255, 150, 0, 255);
         star_c(x + 32, y + 32 + b, 25, sinf(t * 2 + c) * 12, 255, 225, 60, 255);
@@ -897,6 +941,11 @@ int main(int argc, char **argv) {
 /* ---------------------------- Vita -------------------------------- */
 int main(int argc, char **argv) {
   (void)argc; (void)argv;
+  /* Fréquences maximales (333 MHz par défaut pour le processeur). */
+  scePowerSetArmClockFrequency(444);
+  scePowerSetBusClockFrequency(222);
+  scePowerSetGpuClockFrequency(222);
+  scePowerSetGpuXbarClockFrequency(166);
   SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
   /* Le SDL2 de VitaSDK embarque aussi un rendu opengles2 (vitaGL) qui passe
      avant GXM et exige libshacccg.suprx : on impose le rendu natif. */
@@ -910,7 +959,15 @@ int main(int argc, char **argv) {
   say(S_BONJOUR);
   play(0, S_MUSIQUE, 1, 0.5f);
   SDL_TouchID front = SDL_GetTouchDevice(0);
-  int prevJump = 0, prevStart = 0;
+  int prevJump = 0, prevStart = 0, prevSelect = 0, showFps = 0, frames = 0;
+  float fps = 0;
+  /* La logique avance par pas fixes de 1/60 s selon le temps réel : une image
+     en retard ne ralentit plus le jeu. Les appuis (saut, start, toucher) sont
+     gardés jusqu'au pas suivant pour n'en perdre aucun. */
+  const Uint64 freq = SDL_GetPerformanceFrequency();
+  Uint64 prev = SDL_GetPerformanceCounter(), fpsT0 = prev;
+  double acc = 0;
+  Input pend = { 0 };
   for (;;) {
     Input in = { 0 };
     SDL_Event e;
@@ -929,9 +986,29 @@ int main(int argc, char **argv) {
       in.jumpHeld = j; in.jumpPressed = j && !prevJump; prevJump = j;
       int st = SDL_JoystickGetButton(joy, 11);
       in.start = st && !prevStart; prevStart = st;
+      int sel = SDL_JoystickGetButton(joy, 10);
+      if (sel && !prevSelect) showFps = !showFps;
+      prevSelect = sel;
     }
-    update(&in);
+    pend.dir = in.dir; pend.jumpHeld = in.jumpHeld;
+    pend.jumpPressed |= in.jumpPressed; pend.start |= in.start;
+    if (in.touched) { pend.touched = 1; pend.tx = in.tx; pend.ty = in.ty; }
+    Uint64 now = SDL_GetPerformanceCounter();
+    acc += (double)(now - prev) / freq; prev = now;
+    if (acc > 0.1) acc = 0.1; /* après une longue pause : pas de rattrapage */
+    while (acc >= 1 / 60.0) {
+      update(&pend);
+      pend.jumpPressed = pend.start = pend.touched = 0;
+      acc -= 1 / 60.0;
+    }
     render();
+    frames++;
+    if (now - fpsT0 >= freq) { fps = frames * (float)freq / (now - fpsT0); frames = 0; fpsT0 = now; }
+    if (showFps) { /* Select : barre d'images par seconde, 60 = 240 px */
+      col(0, 0, 0); rect(SW - 252, 8, 244, 14);
+      if (fps >= 55) col(60, 200, 60); else if (fps >= 30) col(240, 170, 40); else col(220, 50, 50);
+      rect(SW - 250, 10, fps * 4, 10);
+    }
     SDL_RenderPresent(R);
   }
 out:
