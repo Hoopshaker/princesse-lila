@@ -969,6 +969,7 @@ int main(int argc, char **argv) {
   const Uint64 freq = SDL_GetPerformanceFrequency();
   Uint64 prev = SDL_GetPerformanceCounter(), fpsT0 = prev;
   double acc = 0;
+  double tUpd = 0, tRen = 0, tPre = 0; /* ms cumulées sur la seconde */
   Input pend = { 0 };
   for (;;) {
     Input in = { 0 };
@@ -998,20 +999,26 @@ int main(int argc, char **argv) {
     Uint64 now = SDL_GetPerformanceCounter();
     acc += (double)(now - prev) / freq; prev = now;
     if (acc > 0.1) acc = 0.1; /* après une longue pause : pas de rattrapage */
+    Uint64 m0 = SDL_GetPerformanceCounter();
     while (acc >= 1 / 60.0) {
       update(&pend);
       pend.jumpPressed = pend.start = pend.touched = 0;
       acc -= 1 / 60.0;
     }
+    Uint64 m1 = SDL_GetPerformanceCounter();
     render();
+    Uint64 m2 = SDL_GetPerformanceCounter();
+    tUpd += (m1 - m0) * 1000.0 / freq; tRen += (m2 - m1) * 1000.0 / freq;
     frames++;
     if (now - fpsT0 >= freq) {
-      fps = frames * (float)freq / (now - fpsT0); frames = 0; fpsT0 = now;
+      fps = frames * (float)freq / (now - fpsT0);
+      int nf = frames ? frames : 1; frames = 0; fpsT0 = now;
       /* Mesure lisible à distance (FTP, tools/deployer-vita.sh) : une ligne
          par seconde, les 120 dernières secondes. */
-      static char hist[120][48]; static int nh;
-      snprintf(hist[nh % 120], sizeof hist[0], "%u fps=%.1f state=%d level=%d\n",
-               (unsigned)(SDL_GetTicks() / 1000), fps, state, level + 1);
+      static char hist[120][96]; static int nh;
+      snprintf(hist[nh % 120], sizeof hist[0], "%u fps=%.1f update=%.2fms render=%.2fms present=%.2fms state=%d level=%d\n",
+               (unsigned)(SDL_GetTicks() / 1000), fps, tUpd / nf, tRen / nf, tPre / nf, state, level + 1);
+      tUpd = tRen = tPre = 0;
       nh++;
       FILE *pf = fopen("ux0:data/princesse/perf.txt", "w");
       if (pf) {
@@ -1024,7 +1031,9 @@ int main(int argc, char **argv) {
       if (fps >= 55) col(60, 200, 60); else if (fps >= 30) col(240, 170, 40); else col(220, 50, 50);
       rect(SW - 250, 10, fps * 4, 10);
     }
+    Uint64 m3 = SDL_GetPerformanceCounter();
     SDL_RenderPresent(R);
+    tPre += (SDL_GetPerformanceCounter() - m3) * 1000.0 / freq;
   }
 out:
   SDL_Quit();
