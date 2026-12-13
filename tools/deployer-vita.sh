@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Compile le jeu et l'envoie sur la Vita par vitacompanion (FTP 1337,
+# commandes 1338), sans VitaShell ni réinstallation du .vpk.
+#
+#   tools/deployer-vita.sh <ip-vita> [deployer|mesurer|installer-vpk]
+#
+#   deployer (défaut) : compile, quitte le jeu, remplace eboot.bin et les voix
+#                       dans ux0:app/PRLA00001, relance le jeu.
+#   mesurer           : affiche ux0:data/princesse/perf.txt (images/s par seconde).
+#   installer-vpk     : première installation (jeu absent de la console) :
+#                       envoie le contenu du .vpk dans ux0:data puis « promote ».
+#
+# Prérequis : vitacompanion installé sur la Vita (voir README), podman et curl.
+set -euo pipefail
+
+IP=${1:?usage: $0 <ip-vita> [deployer|mesurer|installer-vpk]}
+ACTION=${2:-deployer}
+TITLE=PRLA00001
+RACINE=$(cd "$(dirname "$0")/.." && pwd)
+SORTIE=${TMPDIR:-/tmp}/princesse-build
+IMAGE=docker.io/vitasdk/vitasdk@sha256:142938830cc5a520572bd8c69f3979079dc8ec3a8abb951dfae4b14fb0165c10
+
+cmd() { # commande vitacompanion, réponse affichée
+  printf '%s\n' "$1" | timeout 10 bash -c "exec 3<>/dev/tcp/$IP/1338; cat >&3; timeout 3 cat <&3 || true"
+}
+ftp_put() { # fichier local, chemin Vita (ux0:/...)
+  curl -sS --ftp-method nocwd --ftp-create-dirs --connect-timeout 5 -T "$1" "ftp://$IP:1337/$2"
+}
+
+compiler() {
+  mkdir -p "$SORTIE"
+  podman run --rm -v "$RACINE":/src:Z,ro -v "$SORTIE":/out:Z "$IMAGE" sh -c '
+    set -e; rm -rf /tmp/p; cp -r /src /tmp/p; cd /tmp/p; rm -rf build; mkdir build; cd build
+    cmake .. >/dev/null; make 2>&1 | grep -E "error|warning:" || true
+    cp eboot.bin princesse.vpk /out/'
+  ls -la "$SORTIE/eboot.bin" "$SORTIE/princesse.vpk"
+}
+
+if ! timeout 3 bash -c "exec 3<>/dev/tcp/$IP/1338" 2>/dev/null; then
+  echo "Vita injoignable sur $IP:1338 (éteinte, en veille, ou vitacompanion absent)." >&2
+  exit 2
+fi
+
+case "$ACTION" in
+  deployer)
+    compiler
+    cmd "quit $TITLE"; sleep 2
+    ftp_put "$SORTIE/eboot.bin" "ux0:/app/$TITLE/eboot.bin"
+    for f in "$RACINE"/voix/*.wav; do ftp_put "$f" "ux0:/app/$TITLE/voix/$(basename "$f")"; done
+    cmd "launch $TITLE"
+    echo "Déployé et relancé."
+    ;;
+  mesurer)
+    curl -sS --ftp-method nocwd "ftp://$IP:1337/ux0:/data/princesse/perf.txt"
+    ;;
+  installer-vpk)
+    compiler
+    TMPX=$(mktemp -d); (cd "$TMPX" && unzip -q "$SORTIE/princesse.vpk")
+    (cd "$TMPX" && find . -type f | while read -r f; do ftp_put "$f" "ux0:/data/princesse-install/${f#./}"; done)
+    rm -r "$TMPX"
+    cmd "promote ux0:data/princesse-install"
+    cmd "launch $TITLE"
+    ;;
+  *) echo "action inconnue : $ACTION" >&2; exit 1 ;;
+esac

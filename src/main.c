@@ -12,6 +12,7 @@
 #include <string.h>
 #ifndef HOST
 #include <psp2/power.h>
+#include <sys/stat.h>
 #endif
 
 #define SW 960
@@ -946,6 +947,7 @@ int main(int argc, char **argv) {
   scePowerSetBusClockFrequency(222);
   scePowerSetGpuClockFrequency(222);
   scePowerSetGpuXbarClockFrequency(166);
+  mkdir("ux0:data/princesse", 0777);
   SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
   /* Le SDL2 de VitaSDK embarque aussi un rendu opengles2 (vitaGL) qui passe
      avant GXM et exige libshacccg.suprx : on impose le rendu natif. */
@@ -1003,7 +1005,20 @@ int main(int argc, char **argv) {
     }
     render();
     frames++;
-    if (now - fpsT0 >= freq) { fps = frames * (float)freq / (now - fpsT0); frames = 0; fpsT0 = now; }
+    if (now - fpsT0 >= freq) {
+      fps = frames * (float)freq / (now - fpsT0); frames = 0; fpsT0 = now;
+      /* Mesure lisible à distance (FTP, tools/deployer-vita.sh) : une ligne
+         par seconde, les 120 dernières secondes. */
+      static char hist[120][48]; static int nh;
+      snprintf(hist[nh % 120], sizeof hist[0], "%u fps=%.1f state=%d level=%d\n",
+               (unsigned)(SDL_GetTicks() / 1000), fps, state, level + 1);
+      nh++;
+      FILE *pf = fopen("ux0:data/princesse/perf.txt", "w");
+      if (pf) {
+        for (int i = nh > 120 ? nh - 120 : 0; i < nh; i++) fputs(hist[i % 120], pf);
+        fclose(pf);
+      }
+    }
     if (showFps) { /* Select : barre d'images par seconde, 60 = 240 px */
       col(0, 0, 0); rect(SW - 252, 8, 244, 14);
       if (fps >= 55) col(60, 200, 60); else if (fps >= 30) col(240, 170, 40); else col(220, 50, 50);

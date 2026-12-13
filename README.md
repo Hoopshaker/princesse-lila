@@ -57,6 +57,21 @@ make                     # produit princesse.vpk
 
 On installe ensuite `princesse.vpk` avec VitaShell. Le Title ID est `PRLA00001`.
 
+## Tester sur la Vita sans VitaShell
+
+Avec [vitacompanion](https://github.com/devnoname120/vitacompanion) installé sur
+la console (`vitacompanion.suprx` sous `*main` et `vitacompanion_kernel.skprx`
+sous `*KERNEL` dans le `config.txt` de taiHEN), depuis le réseau local :
+
+```sh
+tools/deployer-vita.sh <ip-vita>            # compile, remplace eboot.bin et les voix, relance
+tools/deployer-vita.sh <ip-vita> mesurer    # images par seconde, ligne par seconde
+tools/deployer-vita.sh <ip-vita> installer-vpk   # première installation
+```
+
+Le jeu écrit `ux0:data/princesse/perf.txt` (120 dernières secondes) ; Select
+affiche la même mesure à l'écran (barre verte = 60 images/s).
+
 ## Régénérer les sons et les images (facultatif)
 
 ```sh
