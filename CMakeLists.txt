@@ -9,7 +9,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "Princesse Lila")
 set(VITA_TITLEID  "PRLA00001")
-set(VITA_VERSION  "02.00")
+set(VITA_VERSION  "02.10")
 
 # -Os et non -O2 : avec -O2, vita-elf-create plante (« Cannot allocate ... bytes
 # for SCE data at end of segment 0; segment 1 overlaps ») depuis l'ajout des
