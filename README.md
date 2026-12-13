@@ -14,10 +14,25 @@ mort, ni chrono, ni game over, et tous les boutons font sauter.
 | 4 | Trous | sauter au-dessus du vide (on revient juste avant si on tombe) |
 | 5 | Escargots | sauter par-dessus ou dessus |
 | 6 | Nuages mobiles | attendre le bon moment |
+| 7 | Champignons | marcher sur un champignon pour sauter par-dessus un mur trop haut |
+| 8 | Blocs surprise | sauter *sous* un bloc et le taper avec la tête |
+| 9 | Le petit chat | finir un parcours avec un ami qui suit (il refait les mêmes sauts) |
+| 10 | La clé | revenir en arrière (à gauche) chercher la clé avant le château |
+| 11 | Nuages ascenseurs | attendre que le nuage descende, monter dessus, descendre en haut |
+| 12 | Le gros escargot | rebondir trois fois sur sa coquille pour le réveiller |
+
+Le menu a deux pages de six portes (flèche, ou toucher les flèches en haut
+des coins de l'écran).
 
 Les niveaux sont décrits en ASCII dans `src/main.c` (tableau `LEVELS`) :
 `#` sol, `B` bloc, `*` étoile, `P` départ, `C` château, `E` escargot,
-`M`/`N` nuage mobile (amplitude de 2 ou 3 cases).
+`M`/`N` nuage mobile (amplitude de 2 ou 3 cases), `J` champignon (dans le sol),
+`Q` bloc surprise, `K` chaton, `Y` clé, `V` nuage ascenseur (le dessus du nuage
+arrive au ras de cette case en haut, un petit saut au-dessus du sol en bas),
+`G` gros escargot.
+
+Pour ajouter une voix : l'écrire dans `PHRASES` (`gen_assets.py`), l'ajouter à
+`SNAMES` (`src/main.c`) puis `python3 gen_assets.py <nom>` (seulement elle).
 
 ## Commandes
 

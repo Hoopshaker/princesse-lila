@@ -23,9 +23,11 @@
 #define MAXW 64
 
 /* ------------------------------------------------------------------ */
-/* Niveaux : '#' sol, 'B' bloc, '*' étoile, 'P' départ, 'C' château     */
+/* Niveaux : '#' sol, 'B' bloc, '*' étoile, 'P' départ, 'C' château,    */
+/* 'E' escargot, 'M'/'N' nuage qui glisse, 'J' champignon, 'Q' bloc     */
+/* surprise, 'K' chaton, 'Y' clé, 'V' nuage ascenseur, 'G' gros escargot */
 /* ------------------------------------------------------------------ */
-static const char *LEVELS[6][ROWS] = {
+static const char *LEVELS[12][ROWS] = {
   { /* 1 : avancer */
     "................................................",
     "................................................",
@@ -92,10 +94,77 @@ static const char *LEVELS[6][ROWS] = {
     "##########M...######M...######N....#############",
     "##########....######....######.....#############",
   },
+  { /* 7 : champignons */
+    "................................................",
+    "................................................",
+    ".......................**........*..............",
+    "...........*..........###..........*............",
+    "..........##..........###.......................",
+    "..........##..........###.......................",
+    "..P..*....##....*.....###.................C.....",
+    "#########J###########J###########J##############",
+    "################################################",
+  },
+  { /* 8 : blocs surprise */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    ".......Q.....QQ.......Q.......QQQ...............",
+    "................................................",
+    "..P...............B.......B...............C.....",
+    "################################################",
+    "################################################",
+  },
+  { /* 9 : le petit chat */
+    "................................................",
+    "................................................",
+    "................................................",
+    ".............................*..................",
+    ".............*......*........B..................",
+    "............................BB..................",
+    "..P....K..*..B..........*..BBB......*.....C.....",
+    "###################..###########################",
+    "###################..###########################",
+  },
+  { /* 10 : la clé */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "........*.................*......*..............",
+    ".....*..........................................",
+    "...Y....B..*....P.........B......B....*...C.....",
+    "################################################",
+    "################################################",
+  },
+  { /* 11 : les nuages ascenseurs */
+    "................................................",
+    "................................................",
+    "............................*.*.*...............",
+    "..............*.*.......V.########..............",
+    "..........V.#######.......########..............",
+    "............#######.......########..............",
+    "..P..*......#######.......########....*...C.....",
+    "################################################",
+    "################################################",
+  },
+  { /* 12 : le gros escargot */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "........Q.......*......*........................",
+    ".......................................*........",
+    "..P..*..........E......B....*...G.........C.....",
+    "################################################",
+    "################################################",
+  },
 };
-#define NLEVELS 6
+#define NLEVELS 12
 
 static char grid[ROWS][MAXW + 1];
+static int terrainLevel = -1; /* niveau dont le sol est en cache (-1 : à redessiner) */
 
 /* escargots */
 #define EW 52
@@ -105,7 +174,7 @@ static Enemy enemies[16];
 static int nEnemies;
 /* nuages mobiles (plateformes) */
 #define PLW 128
-typedef struct { float x, y, x0, range, dx; } Plat;
+typedef struct { float x, y, x0, range, dx, dy, top; int vert; } Plat;
 static Plat plats[8];
 static int nPlats, onPlat = -1;
 static int LW, startC, startR, castleC;
@@ -119,13 +188,17 @@ static SDL_AudioDeviceID adev;
 static Chan chans[4];
 
 enum { S_BONJOUR, S_CHOISIS, S_NIV1, S_NIV2, S_NIV3, S_NIV4, S_NIV5, S_NIV6,
-       S_DEB1, S_DEB2, S_DEB3, S_DEB4, S_DEB5, S_DEB6,
+       S_NIV7, S_NIV8, S_NIV9, S_NIV10, S_NIV11, S_NIV12,
+       S_DEB1, S_DEB2, S_DEB3, S_DEB4, S_DEB5, S_DEB6, S_DEB7, S_DEB8, S_DEB9, S_DEB10, S_DEB11, S_DEB12,
+       S_CHAMPIGNON, S_SURPRISE, S_CHATON, S_CLE_GAUCHE, S_CLE, S_PORTE, S_ASCENSEUR, S_GROS, S_UN, S_DEUX, S_TROIS,
        S_TROU, S_ESCARGOT, S_AIE, S_ATTENDS, S_BOING, S_AVANCE, S_SAUTE, S_PLUSHAUT, S_MONTE, S_ET1, S_ET2, S_ET3, S_ET4,
        S_BIENJOUE, S_GAGNE, S_CHAMPIONNE, S_OUPS,
        S_SFX_SAUT, S_SFX_ETOILE, S_SFX_VICTOIRE, S_SFX_MENU, S_MUSIQUE, S_COUNT };
 static const char *SNAMES[S_COUNT] = {
   "bonjour","choisis","niveau1","niveau2","niveau3","niveau4","niveau5","niveau6",
-  "debut1","debut2","debut3","debut4","debut5","debut6",
+  "niveau7","niveau8","niveau9","niveau10","niveau11","niveau12",
+  "debut1","debut2","debut3","debut4","debut5","debut6","debut7","debut8","debut9","debut10","debut11","debut12",
+  "champignon","surprise","chaton","cle_gauche","cle","porte","ascenseur","gros_escargot","un","deux","trois",
   "trou","escargot","aie","attends","boing","avance","saute","plushaut","monte","etoile1","etoile2","etoile3","etoile4",
   "bienjoue","gagne","championne","oups",
   "sfx_saut","sfx_etoile","sfx_victoire","sfx_menu","musique" };
@@ -314,13 +387,25 @@ static int onGround, face = 1, jumpCut, starsTotal, starsGot, starVoice;
 static float hintT, maxX, pushT, checkX, checkY;
 static int jumpsHere;
 static float invul, levelT;
+/* monde 2 */
+static float minX, porteT, arcVx;
+static int bossArc, mushOn;
+static int catOn, catFound, trailI;           /* chaton qui suit la princesse */
+static float catX, catY, trailX[64], trailY[64];
+static int trailFace[64];
+static int keyOn, hasKey, keyC, keyR;         /* clé du château */
+#define BW 192
+#define BH 120
+static int bossOn, bossHits, bossAwake;       /* gros escargot endormi */
+static float bossX, bossY, bossT;
 
 static const float GRAV = 0.85f, JUMPV = 18.0f, SPEED = 4.6f, ACC = 0.55f;
 
 static int solid(int c, int r) {
   if (c < 0 || c >= LW) return 1;
   if (r < 0 || r >= ROWS) return 0;
-  return grid[r][c] == '#' || grid[r][c] == 'B';
+  char ch = grid[r][c];
+  return ch == '#' || ch == 'B' || ch == 'J' || ch == 'Q' || ch == 'U';
 }
 
 static void spawn(float x, float y, int kind) {
@@ -340,13 +425,18 @@ static void spawn(float x, float y, int kind) {
 static void load_level(int n) {
   level = n; LW = (int)strlen(LEVELS[n][0]); starsTotal = starsGot = 0;
   nEnemies = nPlats = 0; onPlat = -1; invul = 0; levelT = 0;
+  mushOn = 0; catOn = catFound = 0; keyOn = hasKey = 0; bossOn = bossHits = bossAwake = 0; bossArc = 0; porteT = 0;
   for (int r = 0; r < ROWS; r++) {
     strcpy(grid[r], LEVELS[n][r]);
     for (int c = 0; c < LW; c++) {
       char ch = grid[r][c];
       if (ch == 'P') { startC = c; startR = r; grid[r][c] = '.'; }
       if (ch == 'C') { castleC = c; grid[r][c] = '.'; }
-      if (ch == '*') starsTotal++;
+      if (ch == '*' || ch == 'Q') starsTotal++;
+      if (ch == 'J') mushOn = 1;
+      if (ch == 'K') { catOn = 1; catX = c * TILE + 32; catY = (r + 1) * TILE; grid[r][c] = '.'; }
+      if (ch == 'Y') { keyOn = 1; keyC = c; keyR = r; grid[r][c] = '.'; }
+      if (ch == 'G') { bossOn = 1; bossX = c * TILE; bossY = (r + 1) * TILE - BH; grid[r][c] = '.'; }
       if (ch == 'E' && nEnemies < 16) {
         Enemy *e = &enemies[nEnemies++];
         e->x = e->x0 = c * TILE + (TILE - EW) / 2.0f; e->y = (r + 1) * TILE - EH;
@@ -355,13 +445,27 @@ static void load_level(int n) {
       if ((ch == 'M' || ch == 'N') && nPlats < 8) {
         Plat *pl = &plats[nPlats++];
         pl->x = pl->x0 = c * TILE; pl->y = r * TILE; pl->range = (ch == 'M' ? 2 : 3) * TILE; pl->dx = 0;
+        pl->dy = 0; pl->vert = 0;
+        grid[r][c] = '.';
+      }
+      if (ch == 'V' && nPlats < 8) {
+        /* ascenseur : en haut, le dessus du nuage est au ras de la case 'V' ;
+           en bas, il s'arrête un petit saut au-dessus du sol */
+        Plat *pl = &plats[nPlats++];
+        int g = r + 1; while (g < ROWS && LEVELS[n][g][c] != '#' && LEVELS[n][g][c] != 'B') g++;
+        pl->x = pl->x0 = c * TILE; pl->top = r * TILE; pl->range = g * TILE - 48 - pl->top;
+        pl->y = pl->top + pl->range; pl->dx = pl->dy = 0; pl->vert = 1;
         grid[r][c] = '.';
       }
     }
   }
   px = startC * TILE + (TILE - PW) / 2.0f; py = (startR + 1) * TILE - PH;
   pvx = pvy = 0; camX = 0; face = 1; onGround = 0; jumpBuf = coyote = 0;
-  hintT = 0; maxX = px; pushT = 0; jumpsHere = 0; checkX = px; checkY = py;
+  hintT = 0; maxX = minX = px; pushT = 0; jumpsHere = 0; checkX = px; checkY = py;
+  for (int i = 0; i < 64; i++) { trailX[i] = px; trailY[i] = py; trailFace[i] = 1; }
+  camX = px + PW / 2 - SW * 0.4f;
+  if (camX > LW * TILE - SW) camX = LW * TILE - SW;
+  if (camX < 0) camX = 0;
   for (int i = 0; i < MAXP; i++) parts[i].life = 0;
 }
 
@@ -410,8 +514,30 @@ static float enemy_dist(void) {
   return best;
 }
 
+/* 0 en bas, 1 en haut, avec une pause de 2 s en bas et 1,5 s en haut */
+static float lift_phase(float t) {
+  float p = fmodf(t, 7.0f), u;
+  if (p < 2) return 0;
+  if (p < 3.5f) { u = (p - 2) / 1.5f; return u * u * (3 - 2 * u); }
+  if (p < 5) return 1;
+  if (p < 6.5f) { u = (p - 5) / 1.5f; return 1 - u * u * (3 - 2 * u); }
+  return 0;
+}
+static int has_vert(void) { for (int i = 0; i < nPlats; i++) if (plats[i].vert) return 1; return 0; }
+static int surprise_ahead(void) {
+  int c0 = (int)(px / TILE);
+  for (int r = 0; r < ROWS; r++) for (int c = c0 - 1; c <= c0 + 3 && c < LW; c++) if (c >= 0 && grid[r][c] == 'Q') return 1;
+  return 0;
+}
+
 static void give_hint(void) {
   int h = obstacle_ahead();
+  if (keyOn && !hasKey) { say(S_CLE_GAUCHE); return; }
+  if (onPlat >= 0 && plats[onPlat].vert) { say(plats[onPlat].y <= plats[onPlat].top + 1 ? S_AVANCE : S_ATTENDS); return; }
+  if (bossOn && !bossAwake && bossX - (px + PW) < 260) { say(S_GROS); return; }
+  if (h >= 3 && has_vert()) { say(S_ASCENSEUR); return; }
+  if (h >= 3 && mushOn) { say(S_CHAMPIGNON); return; }
+  if (onGround && surprise_ahead() && obstacle_ahead() == 0 && pit_dist() > 200) { say(S_SURPRISE); return; }
   if (onGround && onPlat < 0 && pit_dist() < 140) say(nPlats ? S_ATTENDS : S_TROU);
   else if (enemy_dist() < 220) say(S_ESCARGOT);
   else if (h >= 2 && jumpsHere >= 2 && level != 2) say(S_PLUSHAUT);
@@ -425,16 +551,22 @@ static void update_play(const Input *in) {
   /* nuages : va-et-vient doux d'un bord à l'autre du trou */
   for (int i = 0; i < nPlats; i++) {
     Plat *pl = &plats[i];
+    if (pl->vert) {
+      float ny = pl->top + pl->range * (1 - lift_phase(levelT));
+      pl->dy = ny - pl->y; pl->y = ny;
+      continue;
+    }
     float nx = pl->x0 + pl->range * (0.5f - 0.5f * cosf(levelT * 2 * (float)M_PI / 5.0f));
     pl->dx = nx - pl->x; pl->x = nx;
   }
-  if (onPlat >= 0) px += plats[onPlat].dx;
+  if (onPlat >= 0) { px += plats[onPlat].dx; py += plats[onPlat].dy; }
   /* horizontal */
   float target = in->dir * SPEED;
   if (pvx < target) { pvx += ACC; if (pvx > target) pvx = target; }
   if (pvx > target) { pvx -= ACC; if (pvx < target) pvx = target; }
   if (!in->dir && onGround) pvx *= 0.6f; /* s'arrête net quand on lâche : pas de glissade au bord des trous */
   if (in->dir) face = in->dir;
+  if (bossArc) pvx = arcVx; /* rebond sur la coquille : retombe au milieu */
 
   /* saut : tampon + temps de grâce au bord + hauteur variable */
   if (in->jumpPressed) jumpBuf = 0.15f;
@@ -460,6 +592,11 @@ static void update_play(const Input *in) {
     int c = (int)floorf(px / TILE);
     for (int r = r0; r <= r1; r++) if (solid(c, r)) { px = (c + 1) * TILE; pvx = 0; break; }
   }
+  if (bossOn && !bossAwake && py + PH > bossY + 4 && py < bossY + BH && px + PW > bossX && px < bossX + BW) {
+    if (px + PW / 2 < bossX + BW / 2) { px = bossX - PW; if (in->dir > 0) blocked = 1; }
+    else px = bossX + BW;
+    pvx = 0;
+  }
   if (in->dir > 0 && !blocked) {
     int c = (int)((px + PW) / TILE);
     for (int r = r0; r <= r1; r++) if (solid(c, r) && fmodf(px + PW, TILE) < 1) blocked = 1;
@@ -474,16 +611,48 @@ static void update_play(const Input *in) {
     for (int c = c0; c <= c1; c++) if (solid(c, r)) { py = r * TILE - PH; pvy = 0; onGround = 1; break; }
   } else if (pvy < 0) {
     int r = (int)floorf(py / TILE);
-    for (int c = c0; c <= c1; c++) if (solid(c, r)) { py = (r + 1) * TILE; pvy = 0; break; }
+    for (int c = c0; c <= c1; c++) if (solid(c, r)) {
+      py = (r + 1) * TILE; pvy = 0;
+      int cq = grid[r][c] == 'Q' ? c : (c != c1 && grid[r][c1] == 'Q' ? c1 : -1);
+      if (r >= 0 && cq >= 0) {
+        /* bloc surprise : une étoile en sort */
+        grid[r][cq] = 'U'; starsGot++; terrainLevel = -1;
+        for (int k = 0; k < 24; k++) spawn(cq * TILE + 32, r * TILE + 20, 0);
+        sfx(S_SFX_ETOILE); say_if_free(S_ET1 + (starVoice++ % 4));
+      }
+      break;
+    }
   }
   /* atterrissage sur un nuage (traversable par en dessous) */
   int wasPlat = onPlat; onPlat = -1;
   if (!onGround && pvy >= 0) {
     for (int i = 0; i < nPlats; i++) {
       Plat *pl = &plats[i];
-      if (px + PW > pl->x + 4 && px < pl->x + PLW - 4 && prevBottom <= pl->y + 2 + (wasPlat == i ? fabsf(pl->dx) : 0) && py + PH >= pl->y) {
+      if (px + PW > pl->x + 4 && px < pl->x + PLW - 4 && prevBottom <= pl->y + 2 + (wasPlat == i ? fabsf(pl->dx) + fabsf(pl->dy) : 0) && py + PH >= pl->y) {
         py = pl->y - PH; pvy = 0; onGround = 1; onPlat = i; break;
       }
+    }
+  }
+  /* gros escargot : on rebondit sur sa coquille, trois fois pour le réveiller */
+  if (bossOn && !bossAwake && !onGround && pvy > 0 && prevBottom <= bossY + 2 && py + PH >= bossY
+      && px + PW > bossX + 8 && px < bossX + BW - 8) {
+    py = bossY - PH; bossHits++;
+    pvy = -14; jumpCut = 1; jumpT = 0;
+    arcVx = (bossX + BW / 2 - (px + PW / 2)) / (2 * 14 / GRAV); bossArc = 1;
+    for (int k = 0; k < 14; k++) spawn(px + PW / 2, bossY, 0);
+    sfx(S_SFX_SAUT);
+    if (bossHits < 3) say(bossHits == 1 ? S_UN : S_DEUX);
+    else { bossAwake = 1; bossT = 0; bossArc = 0; say(S_TROIS); sfx(S_SFX_ETOILE);
+           for (int k = 0; k < 40; k++) spawn(bossX + BW / 2, bossY, 1); }
+  }
+  if (onGround) bossArc = 0;
+  /* champignon : rebond très haut dès qu'on marche dessus */
+  if (onGround && onPlat < 0) {
+    int cc = (int)((px + PW / 2) / TILE), rr = (int)((py + PH) / TILE);
+    if (rr < ROWS && cc >= 0 && cc < LW && grid[rr][cc] == 'J') {
+      pvy = -24; onGround = 0; jumpCut = 1; jumpT = 0;
+      for (int k = 0; k < 10; k++) spawn(cc * TILE + 32, rr * TILE, 0);
+      sfx(S_SFX_SAUT); say_if_free(S_BOING);
     }
   }
   if (onGround && fabsf(pvx) < 0.1f) walkPh = 0; else if (onGround) walkPh += fabsf(pvx) * 0.06f;
@@ -493,7 +662,30 @@ static void update_play(const Input *in) {
   }
 
   /* chute dans un trou : on revient juste avant, sans punition */
-  if (py > ROWS * TILE + 100) { px = checkX; py = checkY - 4; pvx = pvy = 0; onPlat = -1; say(S_OUPS); }
+  if (py > ROWS * TILE + 100) {
+    px = checkX; py = checkY - 4; pvx = pvy = 0; onPlat = -1; bossArc = 0; say(S_OUPS);
+    for (int i = 0; i < 64; i++) { trailX[i] = px; trailY[i] = py; }
+  }
+
+  /* chaton : il attend, puis suit la princesse en refaisant ses sauts */
+  trailI = (trailI + 1) & 63; trailX[trailI] = px; trailY[trailI] = py; trailFace[trailI] = face;
+  if (catOn && !catFound && fabsf(px + PW / 2 - catX) < 70 && fabsf(py + PH - catY) < 90) {
+    catFound = 1; say(S_CHATON); sfx(S_SFX_ETOILE);
+    for (int i = 0; i < 64; i++) { trailX[i] = catX - PW / 2; trailY[i] = catY - PH; }
+  }
+  if (catFound) { int k = (trailI - 16) & 63; catX = trailX[k] + PW / 2 - trailFace[k] * 26; catY = trailY[k] + PH; }
+
+  /* clé */
+  if (keyOn && !hasKey) {
+    float kx = keyC * TILE + 32, ky = keyR * TILE + 32;
+    if (kx + 24 > px && kx - 24 < px + PW && ky + 24 > py && ky - 24 < py + PH) {
+      hasKey = 1; say(S_CLE); sfx(S_SFX_ETOILE);
+      for (int k = 0; k < 24; k++) spawn(kx, ky, 0);
+    }
+  }
+
+  /* gros escargot réveillé : il s'en va en glissant vers la gauche */
+  if (bossOn && bossAwake) { bossT += 1 / 60.0f; if (bossT > 1.5f) bossX -= 3; if (bossX < camX - 400) bossOn = 0; }
 
   /* escargots */
   for (int i = 0; i < nEnemies; i++) {
@@ -531,7 +723,8 @@ static void update_play(const Input *in) {
   }
 
   /* aide vocale si elle ne progresse plus */
-  if (px > maxX + 24) { maxX = px; hintT = 0; jumpsHere = 0; pushT = 0; }
+  if (px > maxX + 24) { maxX = px; if (!keyOn || hasKey) { hintT = 0; jumpsHere = 0; pushT = 0; } }
+  if (keyOn && !hasKey && px < minX - 24) { minX = px; hintT = 0; }
   if (!voice_busy()) {
     hintT += 1 / 60.0f;
     if (blocked) pushT += 1 / 60.0f;
@@ -540,7 +733,9 @@ static void update_play(const Input *in) {
   }
 
   /* arrivée au château */
-  if (px + PW / 2 > castleC * TILE + 96) {
+  if (porteT > 0) porteT -= 1 / 60.0f;
+  if (keyOn && !hasKey && px + PW / 2 > castleC * TILE + 40 && porteT <= 0) { say(S_PORTE); porteT = 6; hintT = 0; }
+  if (px + PW / 2 > castleC * TILE + 96 && (!keyOn || hasKey)) {
     state = ST_WIN; stateT = 0; sfx(S_SFX_VICTOIRE);
     say(level == NLEVELS - 1 ? S_CHAMPIONNE : S_GAGNE);
     for (int k = 0; k < 120; k++) spawn(castleC * TILE + 96, 200, 1);
@@ -584,7 +779,6 @@ static void draw_cloud_plat(float x, float y);
 #define CHUNK 1024
 #define NCHUNK ((MAXW * TILE + CHUNK - 1) / CHUNK)
 static SDL_Texture *terrain[NCHUNK];
-static int terrainLevel = -1;
 
 static void draw_tile(int c, int r, float x, float y) {
   char ch = grid[r][c];
@@ -601,6 +795,23 @@ static void draw_tile(int c, int r, float x, float y) {
     col(k[0] * 3 / 4, k[1] * 3 / 4, k[2] * 3 / 4); rect(x + 1, y + 1, TILE - 2, TILE - 2);
     col(k[0], k[1], k[2]); rect(x + 5, y + 5, TILE - 10, TILE - 10);
     circle_c(x + 32, y + 32, 10, 255, 255, 255, 120);
+  } else if (ch == 'J') {
+    /* champignon rouge à pois blancs posé dans le sol */
+    col(170, 110, 70); rect(x, y, TILE, TILE);
+    col(110, 200, 90); rect(x, y, TILE, 16);
+    col(250, 235, 210); rect(x + 22, y - 16, 20, 24);
+    circle_c(x + 32, y - 14, 30, 230, 50, 60, 255);
+    col(170, 110, 70); rect(x, y + 2, TILE, 14); /* coupe le bas du chapeau */
+    col(110, 200, 90); rect(x, y + 2, TILE, 4);
+    circle_c(x + 18, y - 22, 6, 255, 255, 255, 255);
+    circle_c(x + 40, y - 30, 7, 255, 255, 255, 255);
+    circle_c(x + 48, y - 12, 5, 255, 255, 255, 255);
+  } else if (ch == 'Q' || ch == 'U') {
+    int q = ch == 'Q';
+    col(q ? 200 : 150, q ? 150 : 120, q ? 20 : 90); rect(x + 1, y + 1, TILE - 2, TILE - 2);
+    col(q ? 255 : 190, q ? 205 : 160, q ? 50 : 120); rect(x + 5, y + 5, TILE - 10, TILE - 10);
+    if (q) star_c(x + 32, y + 32, 18, 0, 255, 255, 255, 255);
+    else { col(150, 120, 90); rect(x + 26, y + 26, 12, 12); }
   }
 }
 
@@ -624,6 +835,53 @@ static void build_terrain(void) {
   terrainLevel = level;
 }
 
+static void draw_kitten(float x, float by, int dir, float t, int happy) {
+  float hop = happy ? fabsf(sinf(t * 8)) * 14 : 0;
+  by -= hop;
+  circle_c(x - dir * 22, by - 22, 5, 240, 150, 60, 255);           /* queue */
+  circle_c(x - dir * 26, by - 30, 5, 240, 150, 60, 255);
+  col(240, 150, 60); rect(x - 18, by - 24, 34, 18);                /* corps */
+  circle_c(x - 12, by - 4, 5, 240, 150, 60, 255); circle_c(x + 10, by - 4, 5, 240, 150, 60, 255);
+  float hx = x + dir * 14, hy = by - 32;                           /* tête */
+  float e1[] = { hx - 13, hy - 4, hx - 4, hy - 10, hx - 12, hy - 20 };
+  float e2[] = { hx + 13, hy - 4, hx + 4, hy - 10, hx + 12, hy - 20 };
+  poly(e1, 3, 240, 150, 60); poly(e2, 3, 240, 150, 60);
+  circle_c(hx, hy, 13, 245, 165, 80, 255);
+  circle_c(hx - 5 + dir * 2, hy - 2, 2.5f, 40, 40, 60, 255); circle_c(hx + 5 + dir * 2, hy - 2, 2.5f, 40, 40, 60, 255);
+  circle_c(hx + dir * 2, hy + 4, 2, 230, 110, 130, 255);
+}
+
+static void draw_key(float x, float y, float s) {
+  circle_c(x - 10 * s, y, 11 * s, 230, 170, 20, 255);
+  circle_c(x - 10 * s, y, 5 * s, 255, 240, 200, 255);
+  col(230, 170, 20); rect(x - 2 * s, y - 3 * s, 24 * s, 6 * s);
+  rect(x + 14 * s, y, 4 * s, 9 * s); rect(x + 6 * s, y, 4 * s, 7 * s);
+}
+
+static void draw_boss(float x, float y, float t) {
+  /* x, y : coin haut-gauche de la boîte (BW x BH) */
+  float bx = x + BW / 2, by = y + BH;
+  float breath = bossAwake ? 0 : sinf(t * 2) * 3;
+  col(150, 210, 120); rect(x - 10, by - 34, BW + 20, 34);         /* corps */
+  circle_c(x + BW + 4, by - 34, 26, 150, 210, 120, 255);           /* tête (côté château) */
+  circle_c(bx - 6, by - 60 + breath, 64, 230, 140, 60, 255);       /* coquille */
+  circle_c(bx - 10, by - 56 + breath, 44, 250, 190, 90, 255);
+  circle_c(bx - 14, by - 52 + breath, 26, 230, 140, 60, 255);
+  circle_c(bx - 16, by - 50 + breath, 10, 250, 190, 90, 255);
+  float ex = x + BW + 12, ey = by - 40;
+  if (bossAwake) {
+    circle_c(ex, ey, 8, 255, 255, 255, 255); circle_c(ex + 2, ey, 4, 30, 30, 50, 255);
+    col(120, 60, 60); rect(ex - 8, ey + 14, 14, 3);
+  } else {
+    col(60, 90, 50); rect(ex - 7, ey, 14, 3);                      /* yeux fermés */
+    for (int k = 0; k < 3; k++) {                                  /* bulles de sommeil */
+      float u = fmodf(t * 0.6f + k / 3.0f, 1);
+      circle_c(ex + 10 + u * 30, ey - 30 - u * 70, 4 + u * 8, 255, 255, 255, (int)(200 * (1 - u)));
+    }
+  }
+  for (int k = 0; k < bossHits && k < 3 && !bossAwake; k++) star_c(bx - 40 + k * 40, y - 40, 14, 0, 255, 225, 60, 255);
+}
+
 static void draw_world(void) {
   float t = SDL_GetTicks() / 1000.0f;
   int cFirst = (int)(camX / TILE) - 1, cLast = cFirst + SW / TILE + 3;
@@ -644,6 +902,14 @@ static void draw_world(void) {
   float wave = sinf(t * 4) * 6;
   float flag[] = { kx + 99, ky - 60, kx + 140, ky - 50 + wave, kx + 99, ky - 36 };
   poly(flag, 3, 255, 200, 40);
+  if (keyOn && !hasKey) { /* porte fermée à clé */
+    col(120, 70, 50); rect(kx + 66, ky + 5 * TILE - 96, 60, 96);
+    circle_c(kx + 96, ky + 5 * TILE - 96, 30, 120, 70, 50, 255);
+    circle_c(kx + 96, ky + 5 * TILE - 50, 9, 255, 200, 40, 255);
+    col(60, 40, 30); rect(kx + 93, ky + 5 * TILE - 50, 6, 18);
+  }
+  if (keyOn && !hasKey) draw_key(keyC * TILE + 32 - camX, keyR * TILE + 32 + OFFY + sinf(t * 3) * 6, 1.3f);
+  if (bossOn) draw_boss(bossX - camX, bossY + OFFY, t);
 
   for (int i = 0; i < nPlats; i++) {
     float x = plats[i].x - camX;
@@ -728,16 +994,18 @@ static void draw_hud(void) {
 }
 
 static void draw_menu_door(int i, float x, float y, int sel, float t) {
-  static const int dc[6][3] = { {120,200,120},{90,160,240},{240,140,190},{250,170,70},{170,130,230},{90,200,210} };
+  static const int dc[12][3] = { {120,200,120},{90,160,240},{240,140,190},{250,170,70},{170,130,230},{90,200,210},
+                                 {230,100,110},{230,180,50},{240,150,90},{150,120,200},{110,170,230},{130,190,110} };
   float w = sel ? 140 : 122, h = sel ? 200 : 178;
   float bx = x - w / 2, by = y - h;
   col(255, 255, 255); rect(bx - 5, by - 5, w + 10, h + 10);
   circle_c(x, by, w / 2 + 5, 255, 255, 255, 255);
   col(dc[i][0], dc[i][1], dc[i][2]); rect(bx, by, w, h);
   circle_c(x, by, w / 2, dc[i][0], dc[i][1], dc[i][2], 255);
-  /* nombre d'étoiles = numéro du niveau (3 par ligne) */
-  for (int k = 0; k <= i; k++) {
-    int row = k / 3, inrow = (i + 1) - row * 3; if (inrow > 3) inrow = 3;
+  /* nombre d'étoiles = numéro du niveau dans la page (3 par ligne) */
+  int ip = i % 6;
+  for (int k = 0; k <= ip; k++) {
+    int row = k / 3, inrow = (ip + 1) - row * 3; if (inrow > 3) inrow = 3;
     float sx = x + ((k % 3) - (inrow - 1) / 2.0f) * 34, sy = by - 10 + row * 34;
     star_c(sx, sy, 17, 0, 255, 150, 0, 255);
     star_c(sx, sy, 13, 0, 255, 225, 60, 255);
@@ -752,6 +1020,16 @@ static void draw_menu_door(int i, float x, float y, int sel, float t) {
     for (int k = 0; k < 5; k++) circle_c(x - 26 + k * 13, py0 + 6 - sinf(k / 4.0f * (float)M_PI) * 26, 4, 255, 255, 255, 220); break;
   case 4: draw_snail(x - EW / 2.0f, py0 - 10, 1, t, 0); break;
   case 5: draw_cloud_plat(x - 64 * 0.9f, py0); break;
+  case 6: circle_c(x, py0 + 10, 30, 230, 50, 60, 255); col(250, 235, 210); rect(x - 10, py0 + 10, 20, 30);
+          circle_c(x - 12, py0 + 2, 6, 255, 255, 255, 255); circle_c(x + 10, py0 - 6, 7, 255, 255, 255, 255); break;
+  case 7: col(200, 150, 20); rect(x - 26, py0 - 10, 52, 52); col(255, 205, 50); rect(x - 22, py0 - 6, 44, 44);
+          star_c(x, py0 + 16, 16, 0, 255, 255, 255, 255); break;
+  case 8: draw_kitten(x, py0 + 40, 1, t, 0); break;
+  case 9: draw_key(x, py0 + 14, 1.6f); break;
+  case 10: draw_cloud_plat(x - 64 * 0.9f, py0 + 20);
+           { float a[] = { x - 12, py0, x + 12, py0, x, py0 - 22 }; poly(a, 3, 255, 255, 255); } break;
+  case 11: circle_c(x, py0 + 10, 34, 230, 140, 60, 255); circle_c(x - 2, py0 + 12, 22, 250, 190, 90, 255);
+           circle_c(x - 4, py0 + 14, 10, 230, 140, 60, 255); break;
   }
   if (sel) draw_princess(x, by - w / 2 + 2 - fabsf(sinf(t * 5)) * 16, 1, 0, 1, 0.8f);
 }
@@ -771,12 +1049,20 @@ static void render(void) {
   } else if (state == ST_MENU) {
     draw_back(t * 20);
     col(110, 200, 90); rect(0, 490, SW, 54);
-    for (int i = 0; i < NLEVELS; i++) draw_menu_door(i, 90 + i * 156, 490, i == menuSel, t);
+    int page = menuSel / 6;
+    for (int i = page * 6; i < page * 6 + 6 && i < NLEVELS; i++) draw_menu_door(i, 90 + (i % 6) * 156, 490, i == menuSel, t);
+    /* deux pages : points en haut, flèches dans les coins pour changer de page */
+    for (int pg = 0; pg < 2; pg++) circle_c(SW / 2 - 20 + pg * 40, 40, pg == page ? 12 : 8, 255, 255, 255, pg == page ? 255 : 140);
+    float pulse = 4 * sinf(t * 5);
+    if (page > 0) { float a[] = { 40 - pulse, 70, 90, 30, 90, 110 }; poly(a, 3, 255, 255, 255); }
+    if (page < 1) { float a[] = { SW - 40 + pulse, 70, SW - 90, 30, SW - 90, 110 }; poly(a, 3, 255, 255, 255); }
   } else {
     draw_back(camX);
     draw_world();
+    if (catOn) draw_kitten(catX - camX, catY + OFFY, catFound ? trailFace[(trailI - 16) & 63] : -1, t, state == ST_WIN || !catFound);
     if (invul <= 0 || fmodf(invul, 0.2f) < 0.12f)
       draw_princess(px + PW / 2 - camX, py + PH + OFFY, face, walkPh, !onGround, 1.0f);
+    if (hasKey) draw_key(px + PW / 2 - camX, py + OFFY - 28, 0.8f);
     draw_parts(camX);
     draw_hud();
     if (state == ST_WIN) {
@@ -809,8 +1095,12 @@ static void update(const Input *in) {
     }
     prevDir = d;
     int go = in->jumpPressed && stateT > 0.4f;
-    if (in->touched && in->ty > 0.3f) {
-      int n = (int)(in->tx * NLEVELS); if (n > NLEVELS - 1) n = NLEVELS - 1;
+    int page = menuSel / 6;
+    if (in->touched && in->ty <= 0.3f && (in->tx < 0.2f || in->tx > 0.8f)) {
+      int np = in->tx < 0.2f ? 0 : 1;
+      if (np != page) { menuSel = np * 6; sfx(S_SFX_MENU); say(S_NIV1 + menuSel); }
+    } else if (in->touched && in->ty > 0.3f) {
+      int n = page * 6 + (int)(in->tx * 6); if (n > page * 6 + 5) n = page * 6 + 5;
       if (n == menuSel) go = 1; else { menuSel = n; sfx(S_SFX_MENU); say(S_NIV1 + n); }
     }
     if (go) { load_level(menuSel); state = ST_PLAY; stateT = 0; say(S_DEB1 + menuSel); }
@@ -861,7 +1151,26 @@ static void shot(const char *name) { render(); SDL_RenderPresent(R); SDL_SaveBMP
 static int bot_hold;
 static Input bot_input(int tallMode) {
   Input in = { 0 }; in.dir = 1;
-  if (onPlat >= 0) {
+  if (keyOn && !hasKey) in.dir = -1; /* la clé d'abord, à gauche */
+  if (onPlat >= 0 && plats[onPlat].vert) {
+    /* ascenseur : rester dessus jusqu'en haut, puis avancer */
+    in.dir = plats[onPlat].y <= plats[onPlat].top + 0.5f ? 1 : 0;
+  } else if (onGround && onPlat < 0 && has_vert() && obstacle_ahead() >= 3) {
+    /* au pied d'une tour : sauter quand le nuage est en bas, juste au-dessus */
+    /* on avance contre la tour (sous le nuage) et on saute quand il est en bas */
+    for (int i = 0; i < nPlats; i++) {
+      Plat *pl = &plats[i];
+      if (!pl->vert || px + PW < pl->x + 20 || px > pl->x + PLW) continue;
+      if (pl->y >= pl->top + pl->range - 0.5f && !bot_hold) { in.jumpPressed = 1; bot_hold = 30; }
+    }
+  } else if (bossOn && !bossAwake && onGround && bossX - (px + PW) < 40 && bossX > px && !bot_hold) {
+    in.jumpPressed = 1; bot_hold = 30;
+  } else if (onGround && onPlat < 0 && in.dir < 0 && solid((int)((px - 20) / TILE), (int)((py + PH - 1) / TILE)) && !bot_hold) {
+    in.jumpPressed = 1; bot_hold = 30; /* obstacle à gauche (chemin de la clé) */
+  } else if (onGround && onPlat < 0 && !bot_hold && (int)((py + PH) / TILE) - 3 >= 0
+             && grid[(int)((py + PH) / TILE) - 3][(int)((px + PW / 2) / TILE)] == 'Q') {
+    in.jumpPressed = 1; bot_hold = 5;  /* bloc surprise juste au-dessus de la tête */
+  } else if (onPlat >= 0) {
     Plat *pl = &plats[onPlat];
     int rr = (int)((pl->y + 1) / TILE);
     in.dir = solid((int)((pl->x + PLW + 6) / TILE), rr) ? 1 : 0;
@@ -921,16 +1230,19 @@ int main(int argc, char **argv) {
   for (int n = 0; n < NLEVELS; n++) {
     int ok = bot_level(n, 1, &fr);
     printf("niveau %d terminé par le robot (saut long) : %s en %.1f s, étoiles %d/%d\n", n + 1, ok ? "oui" : "NON", fr / 60.0, starsGot, starsTotal);
+    for (int r = 0; r < ROWS; r++) for (int c = 0; c < LW; c++)
+      if (grid[r][c] == '*' || grid[r][c] == 'Q') printf("   étoile manquée : ligne %d, colonne %d\n", r, c);
   }
   int ok = bot_level(1, 0, &fr);
   printf("niveau 2 avec sauts brefs seulement : %s (attendu : NON, il faut rester appuyé)\n", ok ? "oui" : "NON");
 
   state = ST_TITLE; stateT = 0; shot("shot_titre.bmp");
   state = ST_MENU; menuSel = 1; shot("shot_menu.bmp");
+  state = ST_MENU; menuSel = 8; shot("shot_menu2.bmp");
   for (int n = 0; n < NLEVELS; n++) {
     load_level(n); state = ST_PLAY; bot_hold = 0;
-    static const int target[6] = { 400, 1700, 1150, 1180, 1150, 1280 };
-    for (int f = 0; f < 6000 && px < target[n] && state == ST_PLAY; f++) {
+    static const int target[12] = { 400, 1700, 1150, 1180, 1150, 1280, 1350, 1420, 1250, 300, 820, 1980 };
+    for (int f = 0; f < 6000 && (px < target[n] || (keyOn && !hasKey)) && state == ST_PLAY; f++) {
       Input in = bot_input(1); update(&in); chans[1].s = NULL;
     }
     char nm[32]; snprintf(nm, sizeof nm, "shot_niveau%d.bmp", n + 1); shot(nm);

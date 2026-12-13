@@ -42,6 +42,30 @@ PHRASES = {
     "gagne":     "Bravo ! Tu es arrivée au château ! Tu as réussi !",
     "championne":"Tu as fini tous les niveaux ! Tu es une championne !",
     "oups":      "Oups ! On recommence ici.",
+    # monde 2
+    "niveau7":   "Niveau sept.",
+    "niveau8":   "Niveau huit.",
+    "niveau9":   "Niveau neuf.",
+    "niveau10":  "Niveau dix.",
+    "niveau11":  "Niveau onze.",
+    "niveau12":  "Niveau douze.",
+    "debut7":    "Voici des champignons rouges ! Marche dessus, ils te font sauter très très haut !",
+    "debut8":    "Des blocs surprise ! Saute sous un bloc jaune, et tape-le avec ta tête !",
+    "debut9":    "Un petit chat s'est perdu. Va le chercher, et ramène-le au château !",
+    "debut10":   "La porte du château est fermée. Il faut trouver la clé. Elle est cachée à gauche !",
+    "debut11":   "Voici des nuages ascenseurs ! Attends que le nuage descende, saute dessus, et il te monte tout en haut !",
+    "debut12":   "Un gros escargot dort devant le château. Saute sur sa coquille pour le réveiller !",
+    "champignon":"Marche sur le champignon rouge !",
+    "surprise":  "Saute sous le bloc jaune !",
+    "chaton":    "Oh, le petit chat ! Il te suit. Allez, au château !",
+    "cle_gauche":"La clé est à gauche. Va vers la gauche !",
+    "cle":       "Bravo, tu as trouvé la clé ! Maintenant, va au château !",
+    "porte":     "La porte est fermée. Il faut d'abord trouver la clé !",
+    "ascenseur": "Attends que le nuage descende, puis saute dessus !",
+    "gros_escargot": "Saute sur la coquille du gros escargot !",
+    "un":        "Un !",
+    "deux":      "Deux !",
+    "trois":     "Trois ! Il est réveillé ! Il te laisse passer !",
 }
 
 def tts(name, text):
@@ -157,6 +181,10 @@ def images():
 """)
 
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1:  # python3 gen_assets.py debut7 cle ... : seulement ces voix
+        for k in sys.argv[1:]: tts(k, PHRASES[k])
+        print("ok", len(sys.argv) - 1, "voix"); sys.exit()
     for k, v in PHRASES.items(): tts(k, v)
     sfx(); images()
     print("ok", len(os.listdir(VOIX)), "sons")

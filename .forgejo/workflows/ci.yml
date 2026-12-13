@@ -1,6 +1,6 @@
 name: CI
 
-# À chaque push sur main : test PC (le robot joue les 6 niveaux), compilation
+# À chaque push sur main : test PC (le robot joue les 12 niveaux), compilation
 # du .vpk avec VitaSDK, puis release Forgejo v<VITA_VERSION> (CMakeLists.txt)
 # si cette version n'est pas encore publiée. Monter VITA_VERSION = nouvelle release.
 
@@ -17,10 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gcc libc6-dev libsdl2-dev
       - run: gcc -O2 -Wall -DHOST src/main.c -o host_test $(sdl2-config --cflags --libs) -lm
-      - name: Le robot termine les 6 niveaux
+      - name: Le robot termine les 12 niveaux, aucune voix ne manque
         run: |
-          SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 600 ./host_test | tee robot.txt
-          test "$(grep -cE '^niveau [1-6] terminé .*: oui' robot.txt)" -eq 6
+          SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 900 ./host_test | tee robot.txt
+          test "$(grep -cE '^niveau [0-9]+ terminé .*: oui' robot.txt)" -eq 12
+          ! grep -E 'son manquant|largeur incorrecte' robot.txt
 
   vpk:
     needs: test-pc

@@ -11,6 +11,8 @@
 #                       envoie le contenu du .vpk dans ux0:data puis « promote ».
 #
 # Prérequis : vitacompanion installé sur la Vita (voir README), podman et curl.
+# vitacompanion refuse les chaînes trop longues (« Too many chained commands ») :
+# envoyer les appuis simulés une commande par connexion.
 set -euo pipefail
 
 IP=${1:?usage: $0 <ip-vita> [deployer|mesurer|installer-vpk]}
@@ -44,9 +46,14 @@ fi
 case "$ACTION" in
   deployer)
     compiler
-    cmd "quit $TITLE"; sleep 2
+    # « quit <id> » échoue parfois sur une instance lancée à la main : on
+    # ferme alors toutes les applications, sinon l'ancienne version reste en mémoire.
+    if cmd "quit $TITLE" | grep -q Error; then cmd "quit all"; fi
+    sleep 2
     ftp_put "$SORTIE/eboot.bin" "ux0:/app/$TITLE/eboot.bin"
     for f in "$RACINE"/voix/*.wav; do ftp_put "$f" "ux0:/app/$TITLE/voix/$(basename "$f")"; done
+    # en veille, la console répond au FTP mais le jeu ne tourne pas
+    cmd "nosleep on"; cmd "screen on"; sleep 2
     cmd "launch $TITLE"
     echo "Déployé et relancé."
     ;;
