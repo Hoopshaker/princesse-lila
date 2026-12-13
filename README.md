@@ -20,6 +20,18 @@ mort, ni chrono, ni game over, et tous les boutons font sauter.
 | 10 | La clé | revenir en arrière (à gauche) chercher la clé avant le château |
 | 11 | Nuages ascenseurs | attendre que le nuage descende, monter dessus, descendre en haut |
 | 12 | Le gros escargot | rebondir trois fois sur sa coquille pour le réveiller |
+| 13 | La plage | sauter les trous d'eau, ramasser les coquillages |
+| 14 | Les crabes | des ennemis plus rapides, qui vont plus loin |
+| 15 | Les radeaux | ne pas s'attarder : un radeau coule au bout de 2,4 s |
+| 16 | Radeaux en série | enchaîner les sauts sans s'arrêter |
+| 17 | Crabes et radeaux | combiner |
+| 18 | La grande traversée | longue traversée de radeau en radeau |
+| 19 | La forêt | souches et petits trous |
+| 20 | Les troncs qui roulent | sauter au bon moment devant ce qui arrive |
+| 21 | Les feuilles qui tombent | marcher sans s'arrêter sur un pont de feuilles |
+| 22 | Feuilles en escalier | sauter de feuille en feuille, en montant puis en descendant |
+| 23 | Troncs et feuilles | combiner |
+| 24 | Le cœur de la forêt | tout ce qui précède |
 
 Après le titre, une **carte du monde** : une île par monde, reliées par un
 chemin. Flèche gauche/droite : la princesse saute d'île en île et la voix dit
@@ -35,7 +47,8 @@ Les niveaux sont décrits en ASCII dans `src/main.c` (tableau `LEVELS`) :
 `M`/`N` nuage mobile (amplitude de 2 ou 3 cases), `J` champignon (dans le sol),
 `Q` bloc surprise, `K` chaton, `Y` clé, `V` nuage ascenseur (le dessus du nuage
 arrive au ras de cette case en haut, un petit saut au-dessus du sol en bas),
-`G` gros escargot.
+`G` gros escargot, `X` crabe, `R` radeau (dans l'eau, 2 cases), `O` lanceur
+de troncs (ils roulent vers la gauche), `L` feuille qui tombe (2 cases).
 
 Pour ajouter une voix : l'écrire dans `PHRASES` (`gen_assets.py`), l'ajouter à
 `SNAMES` (`src/main.c`) puis `python3 gen_assets.py <nom>` (seulement elle).
@@ -90,8 +103,16 @@ tools/deployer-vita.sh <ip-vita> mesurer    # images par seconde, ligne par seco
 tools/deployer-vita.sh <ip-vita> installer-vpk   # première installation
 ```
 
-Le jeu écrit `ux0:data/princesse/perf.txt` (120 dernières secondes) ; Select
-affiche la même mesure à l'écran (barre verte = 60 images/s).
+Si `ux0:data/princesse/mesure.txt` existe, le jeu écrit chaque seconde
+`ux0:data/princesse/perf.txt` (120 dernières secondes ; l'écriture coûte ~20 ms,
+d'où ce fichier témoin). Select affiche la mesure à l'écran (barre verte = 60
+images/s).
+
+**Mode robot sur console** : poser `ux0:data/princesse/robot.txt` contenant
+« premier dernier » (ex. `13 18`) puis lancer le jeu. Le robot du test PC joue
+ces niveaux avec le vrai rendu et écrit `robot_log.txt` (fini ou non, temps,
+étoiles, images/s minimum). Le fichier est effacé au lancement et la
+progression de l'enfant n'est pas touchée.
 
 ## Régénérer les sons et les images (facultatif)
 

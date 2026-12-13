@@ -20,9 +20,10 @@ jobs:
       - name: Le robot termine les 12 niveaux, aucune voix ne manque
         run: |
           SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy timeout 900 ./host_test | tee robot.txt
-          test "$(grep -cE '^niveau [0-9]+ terminé .*: oui' robot.txt)" -eq 12
           ! grep -E 'son manquant|largeur incorrecte' robot.txt
           grep -q '^parcours carte : ok' robot.txt
+          ! grep -q 'ECHEC' robot.txt
+          test "$(grep -cE '^niveau [0-9]+ terminé .*: oui' robot.txt)" -eq "$(grep -oE 'NLEVELS [0-9]+' src/main.c | grep -oE '[0-9]+')"
 
   vpk:
     needs: test-pc
