@@ -74,6 +74,16 @@ PHRASES = {
     "tronc":     "Un tronc arrive ! Saute par-dessus !",
     "feuille":   "Marche vite sur les feuilles !",
     "vite_feuille": "Vite, avance ! La feuille va tomber !",
+    # monde 5 : la montagne de neige
+    "debut25":   "Bienvenue à la montagne ! Il neige ! Saute par-dessus les trous !",
+    "debut26":   "Attention, de la glace ! Ça glisse ! Lâche la flèche avant le trou, ou saute !",
+    "debut27":   "Le bonhomme de neige lance des boules ! Saute par-dessus au bon moment !",
+    "debut28":   "Des pingouins glissent sur la glace ! Saute par-dessus, ou saute dessus !",
+    "debut29":   "Des îles de glace au-dessus des trous ! Saute de l'une à l'autre, doucement !",
+    "debut30":   "Le sommet de la montagne ! Tu es presque une grande championne !",
+    "glace":     "Ça glisse ! Lâche la flèche, ou saute !",
+    "boule":     "Une boule de neige arrive ! Saute par-dessus !",
+    "pingouin":  "Saute par-dessus le pingouin !",
     # monde 2
     "niveau7":   "Niveau sept.",
     "niveau8":   "Niveau huit.",

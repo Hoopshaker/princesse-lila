@@ -27,9 +27,10 @@
 /* 'E' escargot, 'M'/'N' nuage qui glisse, 'J' champignon, 'Q' bloc     */
 /* surprise, 'K' chaton, 'Y' clé, 'V' nuage ascenseur, 'G' gros escargot, */
 /* 'X' crabe, 'R' radeau qui s'enfonce (posé dans l'eau, 2 cases de large), */
-/* 'O' lanceur de troncs qui roulent vers la gauche, 'L' feuille qui tombe  */
+/* 'O' lanceur de troncs qui roulent vers la gauche, 'L' feuille qui tombe, */
+/* 'I' glace (on glisse), 'Z' pingouin ; dans la neige, 'O' lance des boules */
 /* ------------------------------------------------------------------ */
-static const char *LEVELS[24][ROWS] = {
+static const char *LEVELS[30][ROWS] = {
   { /* 1 : avancer */
     "................................................",
     "................................................",
@@ -294,8 +295,74 @@ static const char *LEVELS[24][ROWS] = {
     "########L.L.L.################L.....L.##########",
     "########......################........##########",
   },
+  { /* 25 : la neige */
+    "................................................",
+    "................................................",
+    "................................................",
+    "..............................*.................",
+    ".................*....*.........................",
+    "............*.................B.................",
+    "..P...*..........B............B......*....C.....",
+    "############.#########..########################",
+    "############.#########..########################",
+  },
+  { /* 26 : la glace */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "..................*.............*...............",
+    "..P.....*....*..........*.............*...C.....",
+    "#######IIIIIIIIIII.######IIIIIII..##############",
+    "##################.#############..##############",
+  },
+  { /* 27 : les boules de neige */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "..............*...........*.........*...........",
+    "................................................",
+    "..P...*.............*...........*.......O.C.....",
+    "################IIIIIII#########################",
+    "################################################",
+  },
+  { /* 28 : les pingouins */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "............*.........*..........*..............",
+    "................................................",
+    "..P...*.....Z.........Z.....*....Z....*...C.....",
+    "#########IIIIIIIIIIIIIIIIIIIIIIIIIIII###########",
+    "################################################",
+  },
+  { /* 29 : les îles de glace */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    ".................*..............................",
+    ".............*..III..*..........................",
+    "..P.........III.....III.......*.......*...C.....",
+    "##########...............#######################",
+    "##########...............#######################",
+  },
+  { /* 30 : le sommet */
+    "................................................",
+    "................................................",
+    "................................................",
+    "................................................",
+    "..........*............*........................",
+    "..............*...............*.................",
+    "..P.......Z............B...*........*...O.C.....",
+    "#####IIIIIIIII..########IIIIII..################",
+    "##############..##############..################",
+  },
 };
-#define NLEVELS 24
+#define NLEVELS 30
 #define NWORLDS (NLEVELS / 6)
 
 /* Un thème par monde : ciel (haut, bas), collines, sol, herbe, décor du fond. */
@@ -313,6 +380,8 @@ static const Theme THEMES[] = {
   { {110,195,250}, {245,240,225}, {240,220,160}, {230,205,140}, {235,205,140}, {215,182,118}, {250,232,175}, {228,205,145}, 0, 1 },
   /* 4 la forêt */
   { {140,205,190}, {225,245,215}, {60,145,85}, {80,160,90}, {120,85,60}, {100,70,50}, {75,165,75}, {60,145,62}, 3, 0 },
+  /* 5 la montagne de neige */
+  { {150,190,235}, {240,246,255}, {235,242,252}, {218,230,246}, {205,218,238}, {185,200,228}, {252,253,255}, {222,232,248}, 2, 0 },
 };
 static int themeW; /* monde dont on dessine le décor */
 
@@ -322,7 +391,7 @@ static int terrainLevel = -1; /* niveau dont le sol est en cache (-1 : à redess
 /* escargots */
 #define EW 52
 #define EH 40
-typedef struct { float x, y, x0; int dir, alive; float dead; int crab; } Enemy;
+typedef struct { float x, y, x0; int dir, alive; float dead; int crab, peng; } Enemy;
 static Enemy enemies[16];
 static int nEnemies;
 /* nuages mobiles (plateformes) */
@@ -346,6 +415,7 @@ enum { S_BONJOUR, S_CHOISIS, S_NIV1, S_NIV2, S_NIV3, S_NIV4, S_NIV5, S_NIV6,
        S_MONDE1, S_MONDE2, S_MONDE3, S_MONDE4, S_MONDE5, S_MONDE6, S_MONDE7, S_CARTE, S_MONDE_FINI,
        S_DEB13, S_DEB14, S_DEB15, S_DEB16, S_DEB17, S_DEB18, S_EAU, S_RADEAU, S_VITE, S_CRABE, S_PLOUF,
        S_DEB19, S_DEB20, S_DEB21, S_DEB22, S_DEB23, S_DEB24, S_TRONC, S_FEUILLE, S_VITE_FEUILLE,
+       S_DEB25, S_DEB26, S_DEB27, S_DEB28, S_DEB29, S_DEB30, S_GLACE, S_BOULE, S_PINGOUIN,
        S_CHAMPIGNON, S_SURPRISE, S_CHATON, S_CLE_GAUCHE, S_CLE, S_PORTE, S_ASCENSEUR, S_GROS, S_UN, S_DEUX, S_TROIS,
        S_TROU, S_ESCARGOT, S_AIE, S_ATTENDS, S_BOING, S_AVANCE, S_SAUTE, S_PLUSHAUT, S_MONTE, S_ET1, S_ET2, S_ET3, S_ET4,
        S_BIENJOUE, S_GAGNE, S_CHAMPIONNE, S_OUPS,
@@ -357,6 +427,7 @@ static const char *SNAMES[S_COUNT] = {
   "monde1","monde2","monde3","monde4","monde5","monde6","monde7","carte","monde_fini",
   "debut13","debut14","debut15","debut16","debut17","debut18","eau","radeau","vite","crabe","plouf",
   "debut19","debut20","debut21","debut22","debut23","debut24","tronc","feuille","vite_feuille",
+  "debut25","debut26","debut27","debut28","debut29","debut30","glace","boule","pingouin",
   "champignon","surprise","chaton","cle_gauche","cle","porte","ascenseur","gros_escargot","un","deux","trois",
   "trou","escargot","aie","attends","boing","avance","saute","plushaut","monte","etoile1","etoile2","etoile3","etoile4",
   "bienjoue","gagne","championne","oups",
@@ -574,7 +645,7 @@ static float stateT;
 static float px, py, pvx, pvy, walkPh, camX, coyote, jumpBuf, jumpT;
 static int onGround, face = 1, jumpCut, starsTotal, starsGot, starVoice;
 static float hintT, maxX, pushT, checkX, checkY;
-static int jumpsHere;
+static int jumpsHere, onIce;
 static float invul, levelT;
 /* monde 2 */
 static float minX, porteT, arcVx;
@@ -598,7 +669,7 @@ static int solid(int c, int r) {
   if (c < 0 || c >= LW) return 1;
   if (r < 0 || r >= ROWS) return 0;
   char ch = grid[r][c];
-  return ch == '#' || ch == 'B' || ch == 'J' || ch == 'Q' || ch == 'U';
+  return ch == '#' || ch == 'B' || ch == 'J' || ch == 'Q' || ch == 'U' || ch == 'I';
 }
 
 static void spawn(float x, float y, int kind) {
@@ -631,10 +702,10 @@ static void load_level(int n) {
       if (ch == 'K') { catOn = 1; catX = c * TILE + 32; catY = (r + 1) * TILE; grid[r][c] = '.'; }
       if (ch == 'Y') { keyOn = 1; keyC = c; keyR = r; grid[r][c] = '.'; }
       if (ch == 'G') { bossOn = 1; bossX = c * TILE; bossY = (r + 1) * TILE - BH; grid[r][c] = '.'; }
-      if ((ch == 'E' || ch == 'X') && nEnemies < 16) {
+      if ((ch == 'E' || ch == 'X' || ch == 'Z') && nEnemies < 16) {
         Enemy *e = &enemies[nEnemies++];
         e->x = e->x0 = c * TILE + (TILE - EW) / 2.0f; e->y = (r + 1) * TILE - EH;
-        e->dir = -1; e->alive = 1; e->dead = 0; e->crab = ch == 'X'; grid[r][c] = '.';
+        e->dir = -1; e->alive = 1; e->dead = 0; e->crab = ch == 'X'; e->peng = ch == 'Z'; grid[r][c] = '.';
       }
       if (ch == 'R' && nPlats < 8) { /* radeau : flotte au ras de l'eau, s'enfonce quand on reste dessus */
         Plat *pl = &plats[nPlats++];
@@ -668,6 +739,7 @@ static void load_level(int n) {
   }
   px = startC * TILE + (TILE - PW) / 2.0f; py = (startR + 1) * TILE - PH;
   pvx = pvy = 0; camX = 0; face = 1; onGround = 0; jumpBuf = coyote = 0;
+  onIce = 0;
   hintT = 0; maxX = minX = px; pushT = 0; jumpsHere = 0; checkX = px; checkY = py;
   for (int i = 0; i < 64; i++) { trailX[i] = px; trailY[i] = py; trailFace[i] = 1; }
   camX = px + PW / 2 - SW * 0.4f;
@@ -738,13 +810,13 @@ static float log_dist(void) { /* tronc qui arrive devant (9999 sinon) */
   for (int k = 0; k < MAXLOG; k++) if (logs[k].on) { float d = logs[k].x - 22 - (px + PW); if (d > -20 && d < best) best = d; }
   return best;
 }
-static int nearest_crab(void) {
-  float best = 9999; int crab = 0;
+static int nearest_crab(void) { /* 0 escargot, 1 crabe, 2 pingouin */
+  float best = 9999; int kind = 0;
   for (int i = 0; i < nEnemies; i++) {
     float d = enemies[i].x - (px + PW);
-    if (enemies[i].alive && d > -10 && d < best) { best = d; crab = enemies[i].crab; }
+    if (enemies[i].alive && d > -10 && d < best) { best = d; kind = enemies[i].crab ? 1 : enemies[i].peng ? 2 : 0; }
   }
-  return crab;
+  return kind;
 }
 static int has_vert(void) { for (int i = 0; i < nPlats; i++) if (plats[i].vert) return 1; return 0; }
 static int surprise_ahead(void) {
@@ -763,10 +835,11 @@ static void give_hint(void) {
   if (onGround && surprise_ahead() && obstacle_ahead() == 0 && pit_dist() > 200) { say(S_SURPRISE); return; }
   if (onPlat >= 0 && plats[onPlat].raft) say(S_VITE);
   else if (onPlat >= 0 && plats[onPlat].leaf) say(S_VITE_FEUILLE);
-  else if (log_dist() < 300) say(S_TRONC);
+  else if (log_dist() < 300) say(THEMES[level / 6].deco == 2 ? S_BOULE : S_TRONC);
+  else if (onIce && pit_dist() < 200) say(S_GLACE);
   else if (onGround && onPlat < 0 && pit_dist() < 140 && has_leaf()) say(S_FEUILLE);
   else if (onGround && onPlat < 0 && pit_dist() < 140) say(has_raft() ? S_RADEAU : has_horiz() ? S_ATTENDS : THEMES[level / 6].water ? S_EAU : S_TROU);
-  else if (enemy_dist() < 220) say(nearest_crab() ? S_CRABE : S_ESCARGOT);
+  else if (enemy_dist() < 220) { int k = nearest_crab(); say(k == 1 ? S_CRABE : k == 2 ? S_PINGOUIN : S_ESCARGOT); }
   else if (h >= 2 && jumpsHere >= 2 && level != 2) say(S_PLUSHAUT);
   else if (h >= 1) say(level == 2 ? S_MONTE : S_SAUTE);
   else say(S_AVANCE);
@@ -814,10 +887,10 @@ static void update_play(const Input *in) {
   }
   if (onPlat >= 0) { px += plats[onPlat].dx; py += plats[onPlat].dy; }
   /* horizontal */
-  float target = in->dir * SPEED;
-  if (pvx < target) { pvx += ACC; if (pvx > target) pvx = target; }
-  if (pvx > target) { pvx -= ACC; if (pvx < target) pvx = target; }
-  if (!in->dir && onGround) pvx *= 0.6f; /* s'arrête net quand on lâche : pas de glissade au bord des trous */
+  float target = in->dir * SPEED, acc = onIce ? 0.10f : ACC; /* sur la glace : on glisse */
+  if (pvx < target) { pvx += acc; if (pvx > target) pvx = target; }
+  if (pvx > target) { pvx -= acc; if (pvx < target) pvx = target; }
+  if (!in->dir && onGround && !onIce) pvx *= 0.6f; /* s'arrête net quand on lâche : pas de glissade au bord des trous */
   if (in->dir) face = in->dir;
   if (bossArc) pvx = arcVx; /* rebond sur la coquille : retombe au milieu */
 
@@ -901,6 +974,10 @@ static void update_play(const Input *in) {
            for (int k = 0; k < 40; k++) spawn(bossX + BW / 2, bossY, 1); }
   }
   if (onGround) bossArc = 0;
+  if (onGround && onPlat < 0) {
+    int cc = (int)((px + PW / 2) / TILE), rr = (int)((py + PH) / TILE);
+    onIce = rr < ROWS && cc >= 0 && cc < LW && grid[rr][cc] == 'I';
+  } else if (onGround) onIce = 0;
   /* champignon : rebond très haut dès qu'on marche dessus */
   if (onGround && onPlat < 0) {
     int cc = (int)((px + PW / 2) / TILE), rr = (int)((py + PH) / TILE);
@@ -960,7 +1037,7 @@ static void update_play(const Input *in) {
       if (pvy > 0 && prevBottom <= ly - 30) { pvy = -10; onGround = 0; sfx(S_SFX_SAUT); } /* rebond sur le tronc */
       else if (invul <= 0) {
         pvx = (px + PW / 2 < lx) ? -7 : 7; pvy = -7; onGround = 0; invul = 1.2f;
-        say(S_TRONC);
+        say(THEMES[level / 6].deco == 2 ? S_BOULE : S_TRONC);
       }
     }
   }
@@ -972,9 +1049,9 @@ static void update_play(const Input *in) {
   for (int i = 0; i < nEnemies; i++) {
     Enemy *e = &enemies[i];
     if (!e->alive) { if (e->dead > 0) e->dead -= 1 / 60.0f; continue; }
-    e->x += e->dir * (e->crab ? 1.3f : 0.7f);
+    e->x += e->dir * (e->crab ? 1.3f : e->peng ? 1.8f : 0.7f);
     int ahead = (int)((e->dir > 0 ? e->x + EW : e->x) / TILE), er = (int)((e->y + EH - 1) / TILE);
-    float span = e->crab ? 128 : 96;
+    float span = e->crab ? 128 : e->peng ? 192 : 96;
     if (e->x < e->x0 - span || e->x > e->x0 + span || solid(ahead, er) || !solid(ahead, er + 1)) { e->dir = -e->dir; e->x += e->dir * 2.6f; }
     if (px + PW > e->x + 6 && px < e->x + EW - 6 && py + PH > e->y + 6 && py < e->y + EH) {
       if (pvy > 0 && prevBottom <= e->y + 18) {
@@ -985,7 +1062,7 @@ static void update_play(const Input *in) {
       } else if (invul <= 0) {
         /* on le touche de côté : petit recul, jamais de game over */
         pvx = (px + PW / 2 < e->x + EW / 2) ? -7 : 7; pvy = -7; onGround = 0; invul = 1.2f;
-        say(e->crab ? S_CRABE : S_AIE);
+        say(e->crab ? S_CRABE : e->peng ? S_PINGOUIN : S_AIE);
       }
     }
   }
@@ -1061,6 +1138,15 @@ static void draw_back(float cam) {
     circle_c(x, y, 30, 255, 255, 255, 230); circle_c(x + 35, y - 12, 38, 255, 255, 255, 230);
     circle_c(x + 75, y, 30, 255, 255, 255, 230);
   }
+  if (th->deco == 2) { /* montagnes au loin, puis flocons */
+    for (int i = 0; i < 6; i++) {
+      float x = fmodf(i * 520 - cam * 0.12f + 6000, 3120) - 300;
+      float m[] = { x - 260, SH - 90, x + 260, SH - 90, x, SH - 380 - (i % 2) * 60 };
+      poly(m, 3, 200, 212, 235);
+      float c[] = { x - 70, SH - 300 - (i % 2) * 45, x + 70, SH - 300 - (i % 2) * 45, x, SH - 380 - (i % 2) * 60 };
+      poly(c, 3, 255, 255, 255);
+    }
+  }
   if (th->deco == 3)
     for (int i = 0; i < 9; i++) {
       float x = fmodf(i * 300 - cam * 0.25f + 6000, 2700) - 150, h = 180 + (i * 37) % 90;
@@ -1074,6 +1160,14 @@ static void draw_back(float cam) {
     float x = fmodf(i * 420 - cam * 0.35f + 6000, 3360) - 400;
     const unsigned char *h = i % 2 ? th->hill2 : th->hill;
     circle_c(x, 520, 230, h[0], h[1], h[2], 255);
+  }
+  if (th->deco == 2) { /* flocons */
+    float tt = SDL_GetTicks() / 1000.0f;
+    for (int i = 0; i < 40; i++) {
+      float x = fmodf(i * 173 + sinf(tt + i) * 20 - cam * 0.5f + 9000, SW + 40) - 20;
+      float y = fmodf(i * 97 + tt * (30 + i % 5 * 8), SH + 20) - 10;
+      circle_c(x, y, 3 + i % 3, 255, 255, 255, 220);
+    }
   }
 }
 
@@ -1111,6 +1205,11 @@ static void draw_tile(int c, int r, float x, float y) {
     circle_c(x + 18, y - 22, 6, 255, 255, 255, 255);
     circle_c(x + 40, y - 30, 7, 255, 255, 255, 255);
     circle_c(x + 48, y - 12, 5, 255, 255, 255, 255);
+  } else if (ch == 'I') {
+    col(170, 215, 245); rect(x, y, TILE, TILE);
+    col(205, 235, 252); rect(x + 4, y + 4, TILE - 8, TILE - 8);
+    col(255, 255, 255); rect(x + 10, y + 12, 22, 4); rect(x + 14, y + 22, 10, 4);
+    if (r == 0 || !solid(c, r - 1)) { col(250, 253, 255); rect(x, y, TILE, 8); }
   } else if (ch == 'Q' || ch == 'U') {
     int q = ch == 'Q';
     col(q ? 200 : 150, q ? 150 : 120, q ? 20 : 90); rect(x + 1, y + 1, TILE - 2, TILE - 2);
@@ -1210,6 +1309,39 @@ static void draw_log(float x, float y, float rot) {
   col(120, 80, 50); rect(x + cosf(a) * 11 - 2, y - 22 + sinf(a) * 11 - 2, 5, 5);
 }
 
+static void draw_penguin(float x, float y, int dir, float t, int dead) {
+  /* x, y : coin haut-gauche de la boîte (EW x EH) ; il glisse sur le ventre */
+  float cx = x + EW / 2.0f, by = y + EH;
+  float tilt = dead ? 0 : sinf(t * 8) * 2;
+  circle_c(cx, by - 16, 22, 40, 45, 70, 255);                 /* dos noir, couché */
+  col(40, 45, 70); rect(cx - 26, by - 20, 52, 14);
+  circle_c(cx + dir * 2, by - 12, 15, 250, 250, 255, 255);    /* ventre blanc */
+  circle_c(cx + dir * 26, by - 22 + tilt, 13, 40, 45, 70, 255); /* tête devant */
+  circle_c(cx + dir * 30, by - 24 + tilt, 4, 255, 255, 255, 255);
+  circle_c(cx + dir * 31, by - 24 + tilt, 2, 20, 20, 30, 255);
+  float bk[] = { cx + dir * 38, by - 22 + tilt, cx + dir * 48, by - 19 + tilt, cx + dir * 38, by - 16 + tilt };
+  poly(bk, 3, 250, 170, 40);
+  float ft[] = { cx - dir * 22, by - 10, cx - dir * 34, by - 16, cx - dir * 30, by - 4 };
+  poly(ft, 3, 250, 170, 40);
+}
+
+static void draw_snowball(float x, float y, float rot) {
+  circle_c(x, y - 24, 25, 200, 215, 240, 255);
+  circle_c(x - 3, y - 27, 21, 250, 252, 255, 255);
+  float a = rot / 57.3f;
+  circle_c(x + cosf(a) * 12, y - 24 + sinf(a) * 12, 4, 210, 225, 245, 255);
+}
+
+static void draw_snowman(float x, float y) {
+  /* x : centre ; y : bas */
+  circle_c(x, y - 30, 32, 250, 252, 255, 255);
+  circle_c(x, y - 82, 24, 250, 252, 255, 255);
+  circle_c(x - 8, y - 88, 3, 30, 30, 40, 255); circle_c(x + 8, y - 88, 3, 30, 30, 40, 255);
+  float n[] = { x, y - 82, x + 22, y - 78, x, y - 76 }; poly(n, 3, 250, 140, 40);
+  col(40, 40, 60); rect(x - 20, y - 108, 40, 6); rect(x - 13, y - 132, 26, 26);
+  col(220, 60, 70); rect(x - 22, y - 62, 44, 8);
+}
+
 static void draw_key(float x, float y, float s) {
   circle_c(x - 10 * s, y, 11 * s, 230, 170, 20, 255);
   circle_c(x - 10 * s, y, 5 * s, 255, 240, 200, 255);
@@ -1269,8 +1401,13 @@ static void draw_world(void) {
   }
   if (keyOn && !hasKey) draw_key(keyC * TILE + 32 - camX, keyR * TILE + 32 + OFFY + sinf(t * 3) * 6, 1.3f);
   if (bossOn) draw_boss(bossX - camX, bossY + OFFY, t);
-  for (int k = 0; k < MAXLOG; k++) if (logs[k].on) draw_log(logs[k].x - camX, logs[k].y + OFFY, logs[k].rot);
+  int neige = THEMES[level / 6].deco == 2;
+  for (int k = 0; k < MAXLOG; k++) if (logs[k].on) {
+    if (neige) draw_snowball(logs[k].x - camX, logs[k].y + OFFY, logs[k].rot);
+    else draw_log(logs[k].x - camX, logs[k].y + OFFY, logs[k].rot);
+  }
   for (int l = 0; l < nLaunch; l++) { /* le terrier d'où sortent les troncs */
+    if (neige) { draw_snowman(launchX[l] - camX + 40, launchY[l] + OFFY); continue; }
     float x = launchX[l] - camX + 30, y = launchY[l] + OFFY;
     circle_c(x, y - 30, 40, 90, 60, 40, 255); circle_c(x, y - 26, 28, 40, 25, 20, 255);
     col(THEMES[level / 6].grass[0], THEMES[level / 6].grass[1], THEMES[level / 6].grass[2]); rect(x - 44, y - 6, 88, 6);
@@ -1286,7 +1423,10 @@ static void draw_world(void) {
   }
   for (int i = 0; i < nEnemies; i++) {
     Enemy *e = &enemies[i];
-    if (e->crab) {
+    if (e->peng) {
+      if (e->alive) draw_penguin(e->x - camX, e->y + OFFY, e->dir, t + i, 0);
+      else if (e->dead > 0) draw_penguin(e->x - camX, e->y + OFFY - (0.8f - e->dead) * 300, e->dir, t, 1);
+    } else if (e->crab) {
       if (e->alive) draw_crab(e->x - camX, e->y + OFFY, e->dir, t + i, 0);
       else if (e->dead > 0) draw_crab(e->x - camX, e->y + OFFY - (0.8f - e->dead) * 300, e->dir, t, 1);
     } else if (e->alive) draw_snail(e->x - camX, e->y + OFFY, e->dir, t + i, 0);
@@ -1377,10 +1517,11 @@ static void draw_hud(void) {
 }
 
 static void draw_menu_door(int i, float x, float y, int sel, float t) {
-  static const int dc[24][3] = { {120,200,120},{90,160,240},{240,140,190},{250,170,70},{170,130,230},{90,200,210},
+  static const int dc[30][3] = { {120,200,120},{90,160,240},{240,140,190},{250,170,70},{170,130,230},{90,200,210},
                                  {230,100,110},{230,180,50},{240,150,90},{150,120,200},{110,170,230},{130,190,110},
                                  {250,170,150},{90,180,220},{240,200,110},{120,200,200},{230,130,120},{110,150,230},
-                                 {120,170,90},{150,110,80},{110,190,110},{90,160,120},{170,120,80},{80,140,100} };
+                                 {120,170,90},{150,110,80},{110,190,110},{90,160,120},{170,120,80},{80,140,100},
+                                 {120,160,220},{110,190,230},{150,170,230},{90,120,170},{130,200,220},{170,150,220} };
   float w = sel ? 140 : 122, h = sel ? 200 : 178;
   float bx = x - w / 2, by = y - h;
   col(255, 255, 255); rect(bx - 5, by - 5, w + 10, h + 10);
@@ -1428,6 +1569,15 @@ static void draw_menu_door(int i, float x, float y, int sel, float t) {
   case 22: draw_log(x - 24, py0 + 40, t * -120); draw_leaf(x - 40, py0 - 6, 0); break;
   case 23: col(110, 80, 60); rect(x - 8, py0 + 4, 16, 40); circle_c(x, py0 - 4, 30, 60, 140, 70, 255);
            star_c(x, py0 - 6, 18, t * 30, 255, 225, 60, 255); break;
+  case 24: draw_snowman(x, py0 + 48); break;
+  case 25: col(170, 215, 245); rect(x - 40, py0 + 20, 80, 22); col(255, 255, 255); rect(x - 30, py0 + 26, 26, 4);
+           { float a[] = { x + 10, py0 - 4, x + 34, py0 + 6, x + 10, py0 + 16 }; poly(a, 3, 255, 255, 255); } break;
+  case 26: draw_snowball(x, py0 + 44, t * -120); break;
+  case 27: draw_penguin(x - EW / 2.0f, py0 + 4, 1, t, 0); break;
+  case 28: col(170, 215, 245); rect(x - 44, py0 + 22, 30, 18); rect(x + 14, py0 + 2, 30, 18); break;
+  case 29: { float a[] = { x - 40, py0 + 44, x + 40, py0 + 44, x, py0 - 20 }; poly(a, 3, 200, 212, 235); }
+           { float a[] = { x - 16, py0 + 4, x + 16, py0 + 4, x, py0 - 20 }; poly(a, 3, 255, 255, 255); }
+           star_c(x, py0 - 30, 16, t * 30, 255, 225, 60, 255); break;
   case 11: circle_c(x, py0 + 10, 34, 230, 140, 60, 255); circle_c(x - 2, py0 + 12, 22, 250, 190, 90, 255);
            circle_c(x - 4, py0 + 14, 10, 230, 140, 60, 255); break;
   }
@@ -1447,6 +1597,11 @@ static void draw_island(int w, float x, float y, int sel, float t) {
   case 0: /* fleur */
     for (int k = 0; k < 6; k++) circle_c(x + cosf(k * 1.047f) * 16 * s, y - 8 * s + sinf(k * 1.047f) * 16 * s, 11 * s, 255, 150, 190, 255);
     circle_c(x, y - 8 * s, 10 * s, 255, 220, 60, 255);
+    break;
+  case 4: /* sapin enneigé */
+    { float a[] = { x - 26 * s, y + 6 * s, x + 26 * s, y + 6 * s, x, y - 30 * s }; poly(a, 3, 50, 120, 80); }
+    { float a[] = { x - 12 * s, y - 14 * s, x + 12 * s, y - 14 * s, x, y - 30 * s }; poly(a, 3, 255, 255, 255); }
+    col(110, 80, 60); rect(x - 4 * s, y + 6 * s, 8 * s, 10 * s);
     break;
   case 3: /* arbre */
     col(110, 80, 60); rect(x - 6 * s, y - 6 * s, 12 * s, 24 * s);
@@ -1489,6 +1644,7 @@ static int debut_voice(int lv) {
   if (lv < 12) return S_DEB1 + lv;
   if (lv < 18) return S_DEB13 + lv - 12;
   if (lv < 24) return S_DEB19 + lv - 18;
+  if (lv < 30) return S_DEB25 + lv - 24;
   return S_AVANCE;
 }
 
@@ -1803,17 +1959,25 @@ int main(int argc, char **argv) {
     }
     printf("feuille qui tombe : %s\n", dessus && retour ? "ok" : "ECHEC");
   }
+  { /* sur la glace, lâcher la flèche : elle glisse encore un bon moment */
+    load_level(25); state = ST_PLAY; Input right = { 0 }, none = { 0 }; right.dir = 1;
+    px = 9 * TILE; for (int f = 0; f < 60; f++) { update(&right); chans[1].s = NULL; }
+    float x0 = px; for (int f = 0; f < 30; f++) { update(&none); chans[1].s = NULL; }
+    printf("glace qui glisse : %s (%.0f px)\n", onIce && px - x0 > 60 ? "ok" : "ECHEC", px - x0);
+  }
   memset(done, 0, sizeof done); done[0] = done[1] = 1; for (int i = 6; i < 12; i++) done[i] = 1;
   state = ST_MAP; mapSel = mapFrom = 1; mapHopT = 1; shot("shot_carte.bmp");
   state = ST_MENU; mapSel = 0; menuSel = 2; shot("shot_menu.bmp");
   state = ST_MENU; mapSel = 1; menuSel = 8; shot("shot_menu2.bmp");
   state = ST_MENU; mapSel = 2; menuSel = 14; shot("shot_menu3.bmp");
   state = ST_MENU; mapSel = 3; menuSel = 19; shot("shot_menu4.bmp");
+  state = ST_MENU; mapSel = 4; menuSel = 25; shot("shot_menu5.bmp");
   for (int n = 0; n < NLEVELS; n++) {
     load_level(n); state = ST_PLAY; bot_hold = 0;
-    static const int target[24] = { 400, 1700, 1150, 1180, 1150, 1280, 1350, 1420, 1250, 300, 820, 1980,
+    static const int target[30] = { 400, 1700, 1150, 1180, 1150, 1280, 1350, 1420, 1250, 300, 820, 1980,
                                     700, 700, 960, 900, 1700, 1000,
-                                    700, 1500, 850, 1000, 1800, 2000 };
+                                    700, 1500, 850, 1000, 1800, 2000,
+                                    700, 1000, 1500, 1350, 1100, 1650 };
     for (int f = 0; f < 6000 && (px < target[n] || (keyOn && !hasKey)) && state == ST_PLAY; f++) {
       Input in = bot_input(1); update(&in); chans[1].s = NULL;
     }

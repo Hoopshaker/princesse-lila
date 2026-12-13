@@ -32,6 +32,12 @@ mort, ni chrono, ni game over, et tous les boutons font sauter.
 | 22 | Feuilles en escalier | sauter de feuille en feuille, en montant puis en descendant |
 | 23 | Troncs et feuilles | combiner |
 | 24 | Le cœur de la forêt | tout ce qui précède |
+| 25 | La neige | sauter les trous dans la neige |
+| 26 | La glace | on glisse : lâcher la flèche avant le trou, ou sauter |
+| 27 | Les boules de neige | sauter au bon moment (lancées par un bonhomme de neige) |
+| 28 | Les pingouins | ennemis rapides qui glissent sur la glace |
+| 29 | Les îles de glace | sauter d'une petite île glissante à l'autre |
+| 30 | Le sommet | tout ce qui précède |
 
 Après le titre, une **carte du monde** : une île par monde, reliées par un
 chemin. Flèche gauche/droite : la princesse saute d'île en île et la voix dit
@@ -48,7 +54,8 @@ Les niveaux sont décrits en ASCII dans `src/main.c` (tableau `LEVELS`) :
 `Q` bloc surprise, `K` chaton, `Y` clé, `V` nuage ascenseur (le dessus du nuage
 arrive au ras de cette case en haut, un petit saut au-dessus du sol en bas),
 `G` gros escargot, `X` crabe, `R` radeau (dans l'eau, 2 cases), `O` lanceur
-de troncs (ils roulent vers la gauche), `L` feuille qui tombe (2 cases).
+de troncs (ils roulent vers la gauche ; boules de neige dans la neige), `L` feuille
+qui tombe (2 cases), `I` glace, `Z` pingouin.
 
 Pour ajouter une voix : l'écrire dans `PHRASES` (`gen_assets.py`), l'ajouter à
 `SNAMES` (`src/main.c`) puis `python3 gen_assets.py <nom>` (seulement elle).
