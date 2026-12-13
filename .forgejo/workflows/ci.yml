@@ -64,15 +64,15 @@ jobs:
       # Copie publique pour les catalogues : NeoVitaDB lit la dernière release
       # GitHub, VitaForge s'en sert aussi. Secret GH_MIRROR_TOKEN (jeton GitHub
       # à grain fin, Contents en écriture sur ce seul dépôt) et variable
-      # GITHUB_MIRROR_REPO (propriétaire/dépôt). Sans eux, l'étape ne fait rien.
+      # MIRROR_REPO (propriétaire/dépôt). Sans eux, l'étape ne fait rien.
       - name: Miroir et release GitHub
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH: ${{ secrets.GH_MIRROR_TOKEN }}
-          REPO: ${{ vars.GITHUB_MIRROR_REPO }}
+          REPO: ${{ vars.MIRROR_REPO }}
         run: |
           if [ -z "$GH" ] || [ -z "$REPO" ]; then
-            echo "GH_MIRROR_TOKEN ou GITHUB_MIRROR_REPO absent : miroir GitHub ignoré."
+            echo "GH_MIRROR_TOKEN ou MIRROR_REPO absent : miroir GitHub ignoré."
             exit 0
           fi
           cd src

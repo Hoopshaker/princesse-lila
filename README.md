@@ -87,8 +87,11 @@ vérifie qu'ils sont faisables. Le programme enregistre enfin des captures
 `.forgejo/workflows/ci.yml`, à chaque push sur `main` : test PC (le robot doit
 finir les 6 niveaux), compilation du `.vpk` dans l'image VitaSDK épinglée, puis
 release Forgejo `v<VITA_VERSION>` avec le `.vpk` si cette version n'existe pas
-encore. Pour publier une nouvelle version, monter `VITA_VERSION` dans
-`CMakeLists.txt`.
+encore. La même étape pousse `main` vers le miroir public
+https://github.com/Hoopshaker/princesse-lila et y crée la release (secret
+`GH_MIRROR_TOKEN`, variable `MIRROR_REPO`) : c'est elle que lisent les catalogues
+NeoVitaDB et VitaForge. Pour publier une nouvelle version, monter `VITA_VERSION`
+dans `CMakeLists.txt`.
 
 Le SDL2 actuel de VitaSDK embarque un rendu OpenGL (vitaGL) : le jeu impose le
 rendu natif `VITA gxm` (`main.c`) et lie vitaGL avec un stub faible de
