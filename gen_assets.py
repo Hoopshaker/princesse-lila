@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Génère les voix (espeak-ng + mbrola fr4), les bruitages et les images LiveArea."""
+"""Génère les voix (espeak-ng + mbrola fr4), et les bruitages (les images : tools/gen_images.py)."""
 import math, os, struct, subprocess, wave, random
-from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 VOIX = os.path.join(ROOT, "voix")
-SYS = os.path.join(ROOT, "sce_sys")
 os.makedirs(VOIX, exist_ok=True)
-os.makedirs(os.path.join(SYS, "livearea", "contents"), exist_ok=True)
 RATE = 22050
 
 from phrases import LANGUES  # textes dits par le jeu, en français, anglais et espagnol
@@ -76,67 +73,9 @@ def sfx():
         s += [0.12 * (math.sin(2*math.pi*f*i/RATE) + 0.3*math.sin(2*math.pi*2*f*i/RATE)) * env(i, n, 0.01, 0.12) for i in range(n)]
     write_wav("musique", s)
 
-def princess(draw, cx, base, scale):
-    # princesse simple en formes : robe rose, cheveux bruns, couronne dorée
-    s = scale
-    draw.polygon([(cx-22*s, base), (cx+22*s, base), (cx+10*s, base-40*s), (cx-10*s, base-40*s)], fill=(240,110,170))
-    draw.rectangle([cx-9*s, base-52*s, cx+9*s, base-38*s], fill=(240,110,170))
-    draw.ellipse([cx-13*s, base-80*s, cx+13*s, base-52*s], fill=(120,70,40))
-    draw.ellipse([cx-10*s, base-76*s, cx+10*s, base-54*s], fill=(255,214,180))
-    draw.ellipse([cx-6*s, base-68*s, cx-2*s, base-63*s], fill=(40,40,60))
-    draw.ellipse([cx+2*s, base-68*s, cx+6*s, base-63*s], fill=(40,40,60))
-    draw.polygon([(cx-10*s, base-80*s), (cx-10*s, base-92*s), (cx-5*s, base-85*s), (cx, base-94*s),
-                  (cx+5*s, base-85*s), (cx+10*s, base-92*s), (cx+10*s, base-80*s)], fill=(255,200,40))
-
-def star(draw, cx, cy, r, col=(255,220,60)):
-    pts = []
-    for k in range(10):
-        a = -math.pi/2 + k*math.pi/5; rr = r if k % 2 == 0 else r*0.45
-        pts.append((cx + rr*math.cos(a), cy + rr*math.sin(a)))
-    draw.polygon(pts, fill=col)
-
-def save8(im, path):
-    q = im.convert("RGB").quantize(colors=256)
-    pal = q.getpalette()[:768]; pal += [0] * (768 - len(pal)); q.putpalette(pal)
-    q.save(path, bits=8, optimize=False)
-
-def images():
-    # icon0 128x128
-    im = Image.new("RGB", (128,128), (150,210,255)); d = ImageDraw.Draw(im)
-    d.rectangle([0,104,128,128], fill=(90,190,90))
-    princess(d, 64, 110, 1.05); star(d, 22, 24, 14); star(d, 108, 30, 10)
-    save8(im, os.path.join(SYS, "icon0.png"))
-    # bg0 840x500
-    im = Image.new("RGB", (840,500), (150,210,255)); d = ImageDraw.Draw(im)
-    for y in range(500):
-        c = (int(150+60*y/500), int(210+30*y/500), 255); d.line([(0,y),(840,y)], fill=c)
-    d.ellipse([-100,330,400,700], fill=(120,210,110)); d.ellipse([350,350,950,750], fill=(100,195,100))
-    d.rectangle([0,430,840,500], fill=(90,190,90))
-    d.rectangle([620,250,760,430], fill=(250,230,240))
-    for x in (620,660,700,740): d.rectangle([x,230,x+20,250], fill=(250,230,240))
-    d.rectangle([670,350,710,430], fill=(170,90,140)); d.polygon([(690,150),(650,230),(730,230)], fill=(240,110,170))
-    princess(d, 300, 440, 3.2)
-    for (x,y,r) in ((90,90,30),(500,70,22),(560,180,16),(150,230,18)): star(d, x, y, r)
-    save8(im, os.path.join(SYS, "livearea", "contents", "bg.png"))
-    # startup 280x158
-    im = Image.new("RGB", (280,158), (255,190,220)); d = ImageDraw.Draw(im)
-    princess(d, 140, 150, 1.4); star(d, 40, 40, 20); star(d, 240, 50, 16)
-    save8(im, os.path.join(SYS, "livearea", "contents", "startup.png"))
-    with open(os.path.join(SYS, "livearea", "contents", "template.xml"), "w") as f:
-        f.write("""<?xml version="1.0" encoding="utf-8"?>
-<livearea style="a1" format-ver="01.00" content-rev="1">
-  <livearea-background>
-    <image>bg.png</image>
-  </livearea-background>
-  <gate>
-    <startup-image>startup.png</startup-image>
-  </gate>
-</livearea>
-""")
-
 if __name__ == "__main__":
     import sys
-    # python3 gen_assets.py                      : tout (voix des 3 langues, bruitages, images)
+    # python3 gen_assets.py                      : tout (voix des 3 langues, bruitages)
     # python3 gen_assets.py en                    : toutes les voix anglaises
     # python3 gen_assets.py fr debut7 cle ...      : seulement ces voix françaises
     args = sys.argv[1:]
@@ -146,5 +85,5 @@ if __name__ == "__main__":
         print("ok", len(noms), "voix", langue); sys.exit()
     for langue, phrases in LANGUES.items():
         for k, v in phrases.items(): tts(k, v, langue)
-    sfx(); images()
+    sfx()
     print("ok")

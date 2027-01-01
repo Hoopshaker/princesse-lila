@@ -37,6 +37,11 @@ foreach(f ${VOIX})
   list(APPEND VOIX_ARGS FILE ${CMAKE_SOURCE_DIR}/${f} ${f})
 endforeach()
 
+file(GLOB IMAGES RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/images/*.bmp) # produites par tools/gen_images.py
+foreach(f ${IMAGES})
+  list(APPEND VOIX_ARGS FILE ${CMAKE_SOURCE_DIR}/${f} ${f})
+endforeach()
+
 vita_create_vpk(princesse.vpk ${VITA_TITLEID} eboot.bin
   VERSION ${VITA_VERSION}
   NAME ${VITA_APP_NAME}

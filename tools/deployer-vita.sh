@@ -4,7 +4,7 @@
 #
 #   tools/deployer-vita.sh <ip-vita> [deployer|mesurer|installer-vpk]
 #
-#   deployer (défaut) : compile, quitte le jeu, remplace eboot.bin et les voix
+#   deployer (défaut) : compile, quitte le jeu, remplace eboot.bin, les voix et les images
 #                       dans ux0:app/PRLA00001, relance le jeu.
 #   mesurer           : affiche ux0:data/princesse/perf.txt (images/s par seconde).
 #   installer-vpk     : première installation (jeu absent de la console) :
@@ -52,10 +52,10 @@ case "$ACTION" in
     sleep 2
     ftp_put "$SORTIE/eboot.bin" "ux0:/app/$TITLE/eboot.bin"
     # le serveur FTP ne crée pas les dossiers à l'envoi (erreur 550) : MKD d'abord
-    (cd "$RACINE" && find voix -type d) | while read -r d; do
+    (cd "$RACINE" && find voix images -type d) | while read -r d; do
       curl -sS -Q "MKD ux0:/app/$TITLE/$d" "ftp://$IP:1337/" >/dev/null 2>&1 || true
     done
-    (cd "$RACINE" && find voix -name '*.wav') | while read -r f; do ftp_put "$RACINE/$f" "ux0:/app/$TITLE/$f"; done
+    (cd "$RACINE" && find voix images -name '*.wav' -o -name '*.bmp') | while read -r f; do ftp_put "$RACINE/$f" "ux0:/app/$TITLE/$f"; done
     # en veille, la console répond au FTP mais le jeu ne tourne pas
     cmd "nosleep on"; cmd "screen on"; sleep 2
     cmd "launch $TITLE"

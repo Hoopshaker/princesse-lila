@@ -118,7 +118,8 @@ doivent être en WAV PCM ; ils sont convertis automatiquement au chargement.
 
 ```
 src/main.c        tout le jeu (C + SDL2), avec un mode test PC (-DHOST)
-gen_assets.py     génère les voix (espeak-ng + mbrola fr4), les bruitages et les images LiveArea
+gen_assets.py     génère les voix (espeak-ng + mbrola fr4) et les bruitages
+tools/gen_images.py  dessine toutes les images en pixel art (pycairo, Pillow) : images/, src/images.h, LiveArea
 voix/             fichiers WAV générés (versionnés pour compiler sans espeak)
 sce_sys/          icône, fond et écran de démarrage LiveArea, template.xml
 CMakeLists.txt    compilation VitaSDK et création du .vpk

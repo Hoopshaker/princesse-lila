@@ -23,6 +23,8 @@
 #define ROWS 9
 #define OFFY (-32)
 #define MAXW 64
+#define CHUNK 1024 /* largeur des tranches de sol mises en cache */
+#include "images.h"
 
 /* ------------------------------------------------------------------ */
 /* Niveaux : '#' sol, 'B' bloc, '*' étoile, 'P' départ, 'C' château,    */
@@ -691,101 +693,63 @@ static void sfx(int id) { play(2 + (sfx_rr++ & 1), id, 0, 0.6f); }
 /* Dessin                                                              */
 /* ------------------------------------------------------------------ */
 static SDL_Renderer *R;
-static SDL_Texture *texCircle, *texStar, *texSky;
+static SDL_Texture *atlas, *fond[3]; /* dessins (tools/gen_images.py) ; ciel, lointain et proche du monde affiché */
+static int fondW = -1;
+#define LFOND 1280                   /* largeur d'un plan du fond, qui se répète */
+#ifdef HOST
+#define DIR_IMAGES "images/"
+#else
+#define DIR_IMAGES "app0:images/"
+#endif
 
-static SDL_Texture *make_tex(int size, int star) {
-  Uint32 *px = calloc(size * size, 4);
-  float c = size / 2.0f;
-  for (int y = 0; y < size; y++)
-    for (int x = 0; x < size; x++) {
-      float dx = x + 0.5f - c, dy = y + 0.5f - c, a = 0;
-      if (!star) {
-        float d = sqrtf(dx * dx + dy * dy);
-        a = c - d; /* bord anticrénelé */
-      } else {
-        float ang = atan2f(dy, dx) + (float)M_PI / 2, d = sqrtf(dx * dx + dy * dy);
-        float k = fmodf(ang + 10 * (float)M_PI, 2 * (float)M_PI / 5) / (2 * (float)M_PI / 5);
-        float t = fabsf(k - 0.5f) * 2; /* 1 = pointe, 0 = creux */
-        float rad = c * (0.45f + 0.55f * powf(t, 1.6f));
-        a = rad - d;
-      }
-      if (a > 1) a = 1; if (a < 0) a = 0;
-      px[y * size + x] = ((Uint32)(a * 255) << 24) | 0xFFFFFF;
-    }
-  SDL_Texture *t = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
-  SDL_UpdateTexture(t, NULL, px, size * 4);
+static SDL_Texture *load_bmp(const char *name, int cle) {
+  char p[64]; snprintf(p, sizeof p, DIR_IMAGES "%s.bmp", name);
+  SDL_Surface *s = SDL_LoadBMP(p);
+  if (!s) { printf("image manquante : %s\n", p); return NULL; }
+  if (cle) SDL_SetColorKey(s, SDL_TRUE, 0); /* images 8 bits : la couleur 0 est transparente */
+  SDL_Texture *t = SDL_CreateTextureFromSurface(R, s);
+  SDL_FreeSurface(s);
+  SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
   SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-  free(px);
   return t;
 }
+static void load_back(int w) {
+  for (int p = 0; p < 3; p++) {
+    char n[16]; snprintf(n, sizeof n, "fond%d_%d", w, p);
+    if (fond[p]) SDL_DestroyTexture(fond[p]);
+    fond[p] = load_bmp(n, p > 0);
+  }
+  fondW = w;
+}
+
+/* Tout est calé sur une grille de 2 pixels d'écran (1 pixel dessiné). */
+static float q2(float v) { return floorf(v / 2 + 0.5f) * 2; }
+/* Dessin de l'atlas : (x, y) = origine du dessin, k = pixels d'écran par pixel dessiné. */
+static void img_c(int id, float x, float y, int flip, int k, int cr, int cg, int cb, int a) {
+  const short *m = IMAGES[id];
+  SDL_Rect src = { m[0], m[1], m[2], m[3] };
+  SDL_FRect d = { q2(x) + (flip ? -(m[4] + m[2]) : m[4]) * k, q2(y) + m[5] * k, m[2] * k, m[3] * k };
+  if (d.x > CHUNK || d.x + d.w < -64) return;
+  SDL_SetTextureColorMod(atlas, cr, cg, cb); SDL_SetTextureAlphaMod(atlas, a);
+  SDL_RenderCopyExF(R, atlas, &src, &d, 0, NULL, flip ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+}
+static void img(int id, float x, float y, int flip, int k) { img_c(id, x, y, flip, k, 255, 255, 255, 255); }
 
 static void col(int r, int g, int b) { SDL_SetRenderDrawColor(R, r, g, b, 255); }
 static void rect(float x, float y, float w, float h) {
   SDL_FRect f = { x, y, w, h }; SDL_RenderFillRectF(R, &f);
 }
 static void circle_c(float x, float y, float r, int cr, int cg, int cb, int a) {
-  SDL_SetTextureColorMod(texCircle, cr, cg, cb); SDL_SetTextureAlphaMod(texCircle, a);
-  SDL_FRect f = { x - r, y - r, 2 * r, 2 * r }; SDL_RenderCopyF(R, texCircle, NULL, &f);
+  int n = (int)(r / 2 + 0.5f);
+  if (n < 1) return; if (n > 30) n = 30;
+  img_c(I_ROND1 + n - 1, x, y, 0, 2, cr, cg, cb, a);
 }
+/* Étoile et rond unis, teintés ; le rayon est arrondi au pixel dessiné. */
 static void star_c(float x, float y, float r, float rot, int cr, int cg, int cb, int a) {
-  SDL_SetTextureColorMod(texStar, cr, cg, cb); SDL_SetTextureAlphaMod(texStar, a);
-  SDL_FRect f = { x - r, y - r, 2 * r, 2 * r };
-  SDL_RenderCopyExF(R, texStar, NULL, &f, rot, NULL, SDL_FLIP_NONE);
+  int n = (int)(r / 2 + 0.5f); (void)rot;
+  if (n < 1) return; if (n > 20) n = 20;
+  img_c(I_EB1 + n - 1, x, y, 0, 2, cr, cg, cb, a);
 }
-static void poly(const float *xy, int n, int cr, int cg, int cb) {
-  /* polygone convexe en éventail */
-  SDL_Vertex v[16];
-  for (int i = 0; i < n; i++) {
-    v[i].position.x = xy[2 * i]; v[i].position.y = xy[2 * i + 1];
-    v[i].color.r = cr; v[i].color.g = cg; v[i].color.b = cb; v[i].color.a = 255;
-    v[i].tex_coord.x = v[i].tex_coord.y = 0;
-  }
-  int idx[42], k = 0;
-  for (int i = 1; i + 1 < n; i++) { idx[k++] = 0; idx[k++] = i; idx[k++] = i + 1; }
-  SDL_RenderGeometry(R, NULL, v, n, idx, k);
-}
-
-/* La princesse, dessinée depuis le milieu de ses pieds (bx, by). */
-static void draw_princess(float bx, float by, int face, float walk, int air, float scale) {
-  float s = scale;
-  float bob = air ? 0 : fabsf(sinf(walk)) * 3 * s;
-  by -= bob;
-  /* pieds */
-  float f1 = air ? -4 : sinf(walk) * 8, f2 = air ? 6 : -sinf(walk) * 8;
-  circle_c(bx - 9 * s + f1 * s, by + bob - 3 * s, 6 * s, 150, 60, 110, 255);
-  circle_c(bx + 9 * s + f2 * s, by + bob - 3 * s, 6 * s, 150, 60, 110, 255);
-  /* robe */
-  float dress[] = { bx - 27 * s, by - 4 * s, bx + 27 * s, by - 4 * s, bx + 11 * s, by - 46 * s, bx - 11 * s, by - 46 * s };
-  poly(dress, 4, 240, 110, 170);
-  float frill[] = { bx - 27 * s, by - 4 * s, bx + 27 * s, by - 4 * s, bx + 25 * s, by - 12 * s, bx - 25 * s, by - 12 * s };
-  poly(frill, 4, 255, 170, 210);
-  /* buste et bras */
-  col(240, 110, 170); rect(bx - 10 * s, by - 58 * s, 20 * s, 16 * s);
-  circle_c(bx - 13 * s, by - 50 * s, 6 * s, 255, 170, 210, 255);
-  circle_c(bx + 13 * s, by - 50 * s, 6 * s, 255, 170, 210, 255);
-  float armY = air ? -66 : -40;
-  circle_c(bx - 16 * s, by + armY * s, 4.5f * s, 255, 214, 180, 255);
-  circle_c(bx + 16 * s, by + armY * s, 4.5f * s, 255, 214, 180, 255);
-  /* cheveux, queue de cheval, visage */
-  circle_c(bx - face * 15 * s, by - 66 * s, 9 * s, 120, 70, 40, 255);
-  circle_c(bx, by - 72 * s, 16 * s, 120, 70, 40, 255);
-  circle_c(bx + face * 3 * s, by - 70 * s, 12.5f * s, 255, 214, 180, 255);
-  col(120, 70, 40); rect(bx - 14 * s + face * 3 * s, by - 86 * s, 28 * s, 8 * s);
-  circle_c(bx + face * 3 * s - 5 * s + face * 3 * s, by - 71 * s, 2.6f * s, 40, 40, 70, 255);
-  circle_c(bx + face * 3 * s + 5 * s + face * 3 * s, by - 71 * s, 2.6f * s, 40, 40, 70, 255);
-  circle_c(bx + face * 3 * s - 8 * s + face * 3 * s, by - 65 * s, 3 * s, 255, 150, 160, 160);
-  circle_c(bx + face * 3 * s + 8 * s + face * 3 * s, by - 65 * s, 3 * s, 255, 150, 160, 160);
-  col(200, 80, 90); rect(bx + face * 6 * s - 3 * s, by - 63 * s, 6 * s, 2 * s);
-  /* couronne */
-  float cr[] = { bx - 11 * s, by - 86 * s, bx + 11 * s, by - 86 * s, bx + 11 * s, by - 94 * s, bx - 11 * s, by - 94 * s };
-  poly(cr, 4, 255, 200, 40);
-  for (int i = -1; i <= 1; i++) {
-    float t[] = { bx + i * 9 * s - 4 * s, by - 93 * s, bx + i * 9 * s + 4 * s, by - 93 * s, bx + i * 9 * s, by - 102 * s };
-    poly(t, 3, 255, 200, 40);
-  }
-  circle_c(bx, by - 90 * s, 2.5f * s, 230, 60, 120, 255);
-}
-
 /* ------------------------------------------------------------------ */
 /* Jeu                                                                 */
 /* ------------------------------------------------------------------ */
@@ -1394,133 +1358,78 @@ static void update_parts(void) {
   }
 }
 
+/* La princesse, depuis le milieu de ses pieds (bx, by). */
+static void draw_princess(float bx, float by, int face, float walk, int air, float scale) {
+  float t = SDL_GetTicks() / 1000.0f;
+  int id;
+  if (state == ST_WIN) id = I_LILA_JOIE0 + ((int)(t * 5) & 1);
+  else if (air) id = state == ST_PLAY && pvy > 2 ? I_LILA_CHUTE : I_LILA_SAUT;
+  else if (state == ST_PLAY && fabsf(pvx) > 0.4f) id = I_LILA_MARCHE0 + ((int)(walk * 6 / (2 * (float)M_PI)) % 6 + 6) % 6;
+  else id = fmodf(t, 3.1f) < 0.14f ? I_LILA_CLIN : I_LILA_ATTENTE;
+  img(id, bx, by, face < 0, scale > 2 ? 5 : 2);
+}
+
 /* ---------------------------- rendu -------------------------------- */
-static int skyW = -1;
 static void draw_back(float cam) {
   const Theme *th = &THEMES[themeW];
-  if (skyW != themeW) { /* dégradé du ciel du monde, refait seulement au changement */
-    Uint32 px2[SH];
-    for (int y = 0; y < SH; y++) {
-      float k = y / (float)SH;
-      int r = th->sky0[0] + (th->sky1[0] - th->sky0[0]) * k, g = th->sky0[1] + (th->sky1[1] - th->sky0[1]) * k,
-          b = th->sky0[2] + (th->sky1[2] - th->sky0[2]) * k;
-      px2[y] = 0xFF000000u | (r << 16) | (g << 8) | b;
-    }
-    SDL_UpdateTexture(texSky, NULL, px2, 4);
-    skyW = themeW;
-  }
-  SDL_RenderCopy(R, texSky, NULL, NULL);
-  if (th->deco == 1 || th->deco == 4) { /* nuit : étoiles qui scintillent et lune */
-    float tt = SDL_GetTicks() / 1000.0f;
-    for (int i = 0; i < 50; i++) {
-      float x = fmodf(i * 211 - cam * 0.05f + 9000, SW + 20) - 10, y = fmodf(i * 67, 330) + 10;
-      circle_c(x, y, 1.5f + (i % 3), 255, 255, 230, (int)(150 + 100 * sinf(tt * 2 + i)));
-    }
-    circle_c(820 - cam * 0.03f, 90, 44, 255, 250, 210, 255);
-    circle_c(800 - cam * 0.03f, 78, 40, th->sky0[0], th->sky0[1], th->sky0[2], 255);
-  }
-  /* nuages */
-  for (int i = 0; i < 8 && th->deco != 1 && th->deco != 4; i++) {
-    float x = fmodf(i * 330 - cam * 0.15f + 4000, 2640) - 300, y = 60 + (i * 53) % 120;
-    circle_c(x, y, 30, 255, 255, 255, 230); circle_c(x + 35, y - 12, 38, 255, 255, 255, 230);
-    circle_c(x + 75, y, 30, 255, 255, 255, 230);
-  }
-  if (th->deco == 4) /* tours de château au loin, fenêtres allumées */
-    for (int i = 0; i < 6; i++) {
-      float x = fmodf(i * 460 - cam * 0.2f + 6000, 2760) - 200, h = 220 + (i * 53) % 120;
-      col(45, 40, 80); rect(x - 40, SH - 70 - h, 80, h);
-      float roof[] = { x - 52, SH - 70 - h, x + 52, SH - 70 - h, x, SH - 150 - h }; poly(roof, 3, 70, 50, 110);
-      col(255, 210, 110); rect(x - 10, SH - 40 - h, 20, 28); rect(x - 10, SH + 10 - h, 20, 28);
-    }
-  if (th->deco == 2) { /* montagnes au loin, puis flocons */
-    for (int i = 0; i < 6; i++) {
-      float x = fmodf(i * 520 - cam * 0.12f + 6000, 3120) - 300;
-      float m[] = { x - 260, SH - 90, x + 260, SH - 90, x, SH - 380 - (i % 2) * 60 };
-      poly(m, 3, 200, 212, 235);
-      float c[] = { x - 70, SH - 300 - (i % 2) * 45, x + 70, SH - 300 - (i % 2) * 45, x, SH - 380 - (i % 2) * 60 };
-      poly(c, 3, 255, 255, 255);
+  float t = SDL_GetTicks() / 1000.0f;
+  if (fondW != themeW) load_back(themeW);
+  SDL_RenderCopy(R, fond[0], NULL, NULL);
+  if (th->deco == 1 || th->deco == 4) /* étoiles qui scintillent, en plus de celles du fond */
+    for (int i = 0; i < 16; i++)
+      if (sinf(t * 2 + i * 1.7f) > 0) {
+        float x = q2((i * 211) % SW), y = q2((i * 67) % 300 + 10);
+        col(255, 250, 220); rect(x - 2, y, 6, 2); rect(x, y - 2, 2, 6);
+      }
+  if (th->deco != 3) { /* nuages (dans la forêt, les arbres cachent le ciel) */
+    int n = th->deco == 1 || th->deco == 4 ? I_NUAGE_NUIT : themeW == 1 ? I_NUAGE_ROSE : I_NUAGE;
+    for (int i = 0; i < 8; i++) {
+      float x = fmodf(i * 330 - cam * 0.15f + 5280, 2640) - 300;
+      if (x < SW + 40) img(n, x, 70 + (i * 53) % 120, 0, 2);
     }
   }
-  if (th->deco == 3)
-    for (int i = 0; i < 9; i++) {
-      float x = fmodf(i * 300 - cam * 0.25f + 6000, 2700) - 150, h = 180 + (i * 37) % 90;
-      col(110, 80, 60); rect(x - 14, SH - 60 - h, 28, h);
-      circle_c(x, SH - 70 - h, 62, 70, 140, 80, 255);
-      circle_c(x - 40, SH - 40 - h, 46, 85, 155, 85, 255);
-      circle_c(x + 42, SH - 44 - h, 48, 60, 130, 75, 255);
-    }
-  /* collines */
-  for (int i = 0; i < 8; i++) {
-    float x = fmodf(i * 420 - cam * 0.35f + 6000, 3360) - 400;
-    const unsigned char *h = i % 2 ? th->hill2 : th->hill;
-    circle_c(x, 520, 230, h[0], h[1], h[2], 255);
+  for (int p = 1; p <= 2; p++) { /* deux plans qui défilent à des vitesses différentes */
+    float x = -q2(fmodf(cam * (p == 1 ? 0.12f : 0.35f) + LFOND * 8, LFOND));
+    for (; x < SW; x += LFOND) { SDL_FRect f = { x, 0, LFOND, SH }; SDL_RenderCopyF(R, fond[p], NULL, &f); }
   }
-  if (th->deco == 2) { /* flocons */
-    float tt = SDL_GetTicks() / 1000.0f;
+  if (th->deco == 2) /* flocons */
     for (int i = 0; i < 40; i++) {
-      float x = fmodf(i * 173 + sinf(tt + i) * 20 - cam * 0.5f + 9000, SW + 40) - 20;
-      float y = fmodf(i * 97 + tt * (30 + i % 5 * 8), SH + 20) - 10;
-      circle_c(x, y, 3 + i % 3, 255, 255, 255, 220);
+      float x = fmodf(i * i * 37 + i * 173 + sinf(t + i) * 20 - cam * 0.5f + 9600, SW + 40) - 20;
+      float y = fmodf(i * 97 + t * (30 + i % 5 * 8), SH + 20) - 10;
+      float s = i % 3 ? 4 : 6;
+      col(255, 255, 255); rect(q2(x), q2(y), s, s);
     }
-  }
 }
 
 static void draw_snail(float x, float y, int dir, float t, float squash);
 static void draw_cloud_plat(float x, float y);
 
-#define CHUNK 1024
 #define NCHUNK ((MAXW * TILE + CHUNK - 1) / CHUNK)
 static SDL_Texture *terrain[NCHUNK];
 
+/* Une case de sol : intérieur, bords au-dessus des trous, herbe et petites plantes. */
+static void draw_ground(int c, int r, float x, float y) {
+  int w = level / 6, h = (c * 7 + r * 13 + c * c * 3) & 1023;
+  img(I_SOL0_0 + w * (I_SOL1_0 - I_SOL0_0) + h % 3, x, y, 0, 2);
+  if (c > 0 && !solid(c - 1, r)) img(I_BORD0_G + w * (I_SOL1_0 - I_SOL0_0), x, y, 0, 2);
+  if (c < LW - 1 && !solid(c + 1, r)) img(I_BORD0_D + w * (I_SOL1_0 - I_SOL0_0), x, y, 0, 2);
+  if (r == 0 || !strchr("#JI", grid[r - 1][c])) { /* l'herbe passe aussi sous les blocs */
+    img(I_HERBE0_0 + w * (I_SOL1_0 - I_SOL0_0) + h % 3, x, y, 0, 2);
+    if (r > 0 && grid[r][c] == '#' && grid[r - 1][c] == '.' && h % 5 < 2 && (c < castleC - 1 || c > castleC + 3))
+      img(I_DECO0_0 + w * (I_SOL1_0 - I_SOL0_0) + h % 4, x + 20 + h % 7 * 4, y, 0, 2);
+  }
+}
 static void draw_tile(int c, int r, float x, float y) {
-  char ch = grid[r][c];
-  const Theme *th = &THEMES[level / 6];
-  if (ch == '#') {
-    col(th->dirt[0], th->dirt[1], th->dirt[2]); rect(x, y, TILE, TILE);
-    col(th->spot[0], th->spot[1], th->spot[2]); rect(x + 10, y + 30, 10, 8); rect(x + 40, y + 46, 12, 8);
-    if (r == 0 || !solid(c, r - 1)) {
-      col(th->grass[0], th->grass[1], th->grass[2]); rect(x, y, TILE, 16);
-      col(th->grass2[0], th->grass2[1], th->grass2[2]); rect(x, y + 14, TILE, 4);
-    }
-  } else if (ch == 'B') {
-    static const int bc[4][3] = { {235,90,90},{80,150,235},{250,200,60},{110,200,110} };
-    const int *k = bc[(c * 7 + r * 3) % 4];
-    col(k[0] * 3 / 4, k[1] * 3 / 4, k[2] * 3 / 4); rect(x + 1, y + 1, TILE - 2, TILE - 2);
-    col(k[0], k[1], k[2]); rect(x + 5, y + 5, TILE - 10, TILE - 10);
-    circle_c(x + 32, y + 32, 10, 255, 255, 255, 120);
-  } else if (ch == 'J') {
-    /* champignon rouge à pois blancs posé dans le sol */
-    col(170, 110, 70); rect(x, y, TILE, TILE);
-    col(110, 200, 90); rect(x, y, TILE, 16);
-    col(250, 235, 210); rect(x + 22, y - 16, 20, 24);
-    circle_c(x + 32, y - 14, 30, 230, 50, 60, 255);
-    col(170, 110, 70); rect(x, y + 2, TILE, 14); /* coupe le bas du chapeau */
-    col(110, 200, 90); rect(x, y + 2, TILE, 4);
-    circle_c(x + 18, y - 22, 6, 255, 255, 255, 255);
-    circle_c(x + 40, y - 30, 7, 255, 255, 255, 255);
-    circle_c(x + 48, y - 12, 5, 255, 255, 255, 255);
-  } else if (ch == 'I') {
-    col(170, 215, 245); rect(x, y, TILE, TILE);
-    col(205, 235, 252); rect(x + 4, y + 4, TILE - 8, TILE - 8);
-    col(255, 255, 255); rect(x + 10, y + 12, 22, 4); rect(x + 14, y + 22, 10, 4);
-    if (r == 0 || !solid(c, r - 1)) { col(250, 253, 255); rect(x, y, TILE, 8); }
-  } else if (ch == 'D') { /* porte en bois cerclée de fer */
-    col(120, 75, 45); rect(x + 6, y, TILE - 12, TILE);
-    col(90, 55, 35); rect(x + 18, y, 4, TILE); rect(x + 40, y, 4, TILE);
-    col(70, 70, 85); rect(x + 6, y + 10, TILE - 12, 6); rect(x + 6, y + 46, TILE - 12, 6);
-  } else if (ch == 'A') { /* pont pas encore apparu : planches transparentes */
-    SDL_SetRenderDrawColor(R, 230, 210, 255, 90); { SDL_FRect f = { x, y, TILE, 22 }; SDL_RenderFillRectF(R, &f); }
-    for (int k = 0; k < 4; k++) { col(240, 230, 255); rect(x + 4 + k * 16, y, 8, 4); rect(x + 4 + k * 16, y + 18, 8, 4); }
-  } else if (ch == 'b') { /* pont apparu */
-    col(160, 110, 60); rect(x, y, TILE, 22);
-    col(130, 85, 45); for (int k = 0; k < 4; k++) rect(x + 2 + k * 16, y, 3, 22);
-    col(255, 220, 120); rect(x, y, TILE, 3);
-  } else if (ch == 'Q' || ch == 'U') {
-    int q = ch == 'Q';
-    col(q ? 200 : 150, q ? 150 : 120, q ? 20 : 90); rect(x + 1, y + 1, TILE - 2, TILE - 2);
-    col(q ? 255 : 190, q ? 205 : 160, q ? 50 : 120); rect(x + 5, y + 5, TILE - 10, TILE - 10);
-    if (q) star_c(x + 32, y + 32, 18, 0, 255, 255, 255, 255);
-    else { col(150, 120, 90); rect(x + 26, y + 26, 12, 12); }
+  switch (grid[r][c]) {
+  case '#': draw_ground(c, r, x, y); break;
+  case 'B': img(I_BLOC0 + (c * 7 + r * 3) % 4, x, y, 0, 2); break;
+  case 'J': draw_ground(c, r, x, y); img(I_CHAMPIGNON, x, y, 0, 2); break;
+  case 'I': img(I_GLACE, x, y, 0, 2); break;
+  case 'D': img(I_PORTE_BOIS, x, y, 0, 2); break;
+  case 'A': img(I_PONT_FANTOME, x, y, 0, 2); break; /* pont pas encore apparu */
+  case 'b': img(I_PONT, x, y, 0, 2); break;
+  case 'Q': img(I_BLOC_Q, x, y, 0, 2); break;
+  case 'U': img(I_BLOC_U, x, y, 0, 2); break;
   }
 }
 
@@ -1546,176 +1455,61 @@ static void build_terrain(void) {
 
 static void draw_kitten(float x, float by, int dir, float t, int happy) {
   float hop = happy ? fabsf(sinf(t * 8)) * 14 : 0;
-  by -= hop;
-  circle_c(x - dir * 22, by - 22, 5, 240, 150, 60, 255);           /* queue */
-  circle_c(x - dir * 26, by - 30, 5, 240, 150, 60, 255);
-  col(240, 150, 60); rect(x - 18, by - 24, 34, 18);                /* corps */
-  circle_c(x - 12, by - 4, 5, 240, 150, 60, 255); circle_c(x + 10, by - 4, 5, 240, 150, 60, 255);
-  float hx = x + dir * 14, hy = by - 32;                           /* tête */
-  float e1[] = { hx - 13, hy - 4, hx - 4, hy - 10, hx - 12, hy - 20 };
-  float e2[] = { hx + 13, hy - 4, hx + 4, hy - 10, hx + 12, hy - 20 };
-  poly(e1, 3, 240, 150, 60); poly(e2, 3, 240, 150, 60);
-  circle_c(hx, hy, 13, 245, 165, 80, 255);
-  circle_c(hx - 5 + dir * 2, hy - 2, 2.5f, 40, 40, 60, 255); circle_c(hx + 5 + dir * 2, hy - 2, 2.5f, 40, 40, 60, 255);
-  circle_c(hx + dir * 2, hy + 4, 2, 230, 110, 130, 255);
+  img(happy ? I_CHAT_JOIE : I_CHAT0 + ((int)floorf((x + camX) / 14) & 1), x, by - hop, dir < 0, 2);
 }
 
 static void draw_crab(float x, float y, int dir, float t, int dead) {
   /* x, y : coin haut-gauche de la boîte (EW x EH), comme l'escargot */
-  float cx = x + EW / 2.0f, by = y + EH;
-  float k = sinf(t * 10) * 3;
-  for (int i = -1; i <= 1; i += 2)
-    for (int l = 0; l < 3; l++) { col(220, 70, 60); rect(cx + i * (12 + l * 6), by - 10 + (l % 2 ? k : -k) * 0.5f, 4, 10); }
-  circle_c(cx, by - 18, 22, 230, 80, 70, 255);
-  col(230, 80, 70); rect(cx - 22, by - 18, 44, 8);
-  circle_c(cx - 28, by - 30 - k, 9, 240, 95, 80, 255); circle_c(cx + 28, by - 30 + k, 9, 240, 95, 80, 255); /* pinces */
-  col(250, 240, 240); rect(cx - 30, by - 32 - k, 6, 3); rect(cx + 26, by - 32 + k, 6, 3);
-  col(200, 60, 55); rect(cx - 9, by - 46, 3, 12); rect(cx + 6, by - 46, 3, 12);
-  if (dead) { col(30, 30, 50); rect(cx - 12, by - 48, 8, 3); rect(cx + 4, by - 48, 8, 3); }
-  else { circle_c(cx - 8, by - 47, 5, 255, 255, 255, 255); circle_c(cx + 8, by - 47, 5, 255, 255, 255, 255);
-         circle_c(cx - 8 + dir * 2, by - 47, 2.5f, 30, 30, 50, 255); circle_c(cx + 8 + dir * 2, by - 47, 2.5f, 30, 30, 50, 255); }
-  col(150, 40, 50); rect(cx - 6, by - 22, 12, 3);
+  img(dead ? I_CRABE_KO : I_CRABE0 + ((int)(t * 6) & 1), x + EW / 2, y + EH, dir < 0, 2);
 }
 
-static void draw_raft(float x, float y, float sink) {
-  int dark = sink > 30;
-  for (int k = 0; k < 4; k++) {
-    col(dark ? 150 : 175, dark ? 100 : 120, dark ? 60 : 70); rect(x + 4 + k * 30, y, 28, 18);
-    col(140, 90, 55); rect(x + 4 + k * 30, y + 14, 28, 4);
-  }
-  col(120, 80, 50); rect(x + 10, y + 6, PLW - 20, 4);
-}
+static void draw_raft(float x, float y, float sink) { img(sink > 30 ? I_RADEAU_COULE : I_RADEAU, x, y, 0, 2); }
 
-static void draw_shell(float x, float y, float r, float t) {
-  float w = 1 + 0.05f * sinf(t * 3);
-  float fan[] = { x - r * w, y + r * 0.2f, x - r * 0.7f * w, y - r * 0.7f, x, y - r, x + r * 0.7f * w, y - r * 0.7f, x + r * w, y + r * 0.2f, x, y + r * 0.6f };
-  poly(fan, 6, 255, 160, 180);
-  col(235, 120, 150);
-  for (int k = -2; k <= 2; k++) { float ln[] = { x, y + r * 0.55f, x + k * r * 0.32f - 2, y - r * 0.75f, x + k * r * 0.32f + 2, y - r * 0.75f }; poly(ln, 3, 235, 120, 150); }
-  circle_c(x, y + r * 0.55f, r * 0.25f, 255, 190, 200, 255);
-}
+static void draw_shell(float x, float y, float r, float t) { (void)r; (void)t; img(I_COQUILLAGE, x, y, 0, 2); }
 
 static void draw_leaf(float x, float y, float shake) {
   /* x, y : coin haut-gauche de la plateforme (PLW de large) */
-  float sx = shake > 0 ? sinf(SDL_GetTicks() * 0.08f) * 3 * shake : 0;
-  x += sx;
-  float lf[] = { x + 4, y + 8, x + 30, y - 4, x + 64, y - 8, x + 98, y - 4, x + PLW - 4, y + 8, x + 98, y + 20, x + 64, y + 24, x + 30, y + 20 };
-  poly(lf, 8, 90, 180, 70);
-  col(60, 140, 50); rect(x + 10, y + 7, PLW - 20, 3);
-  for (int k = 0; k < 3; k++) { col(60, 140, 50); rect(x + 30 + k * 30, y + 1, 3, 14); }
+  img(I_FEUILLE, x + (shake > 0 ? sinf(SDL_GetTicks() * 0.08f) * 4 * shake : 0), y, 0, 2);
 }
 
-static void draw_log(float x, float y, float rot) {
-  /* x : centre ; y : bas, sur le sol */
-  circle_c(x, y - 22, 22, 140, 95, 60, 255);
-  circle_c(x, y - 22, 15, 200, 160, 110, 255);
-  circle_c(x, y - 22, 8, 170, 125, 80, 255);
-  float a = rot / 57.3f;
-  col(120, 80, 50); rect(x + cosf(a) * 11 - 2, y - 22 + sinf(a) * 11 - 2, 5, 5);
-}
+static int rot8(float rot) { return ((int)floorf(rot / 45) % 8 + 8) % 8; } /* degrés -> une des 8 images */
+static void draw_log(float x, float y, float rot) { img(I_RONDIN0 + rot8(rot), x, y, 0, 2); } /* x : centre ; y : sol */
 
 static void draw_penguin(float x, float y, int dir, float t, int dead) {
   /* x, y : coin haut-gauche de la boîte (EW x EH) ; il glisse sur le ventre */
-  float cx = x + EW / 2.0f, by = y + EH;
-  float tilt = dead ? 0 : sinf(t * 8) * 2;
-  circle_c(cx, by - 16, 22, 40, 45, 70, 255);                 /* dos noir, couché */
-  col(40, 45, 70); rect(cx - 26, by - 20, 52, 14);
-  circle_c(cx + dir * 2, by - 12, 15, 250, 250, 255, 255);    /* ventre blanc */
-  circle_c(cx + dir * 26, by - 22 + tilt, 13, 40, 45, 70, 255); /* tête devant */
-  circle_c(cx + dir * 30, by - 24 + tilt, 4, 255, 255, 255, 255);
-  circle_c(cx + dir * 31, by - 24 + tilt, 2, 20, 20, 30, 255);
-  float bk[] = { cx + dir * 38, by - 22 + tilt, cx + dir * 48, by - 19 + tilt, cx + dir * 38, by - 16 + tilt };
-  poly(bk, 3, 250, 170, 40);
-  float ft[] = { cx - dir * 22, by - 10, cx - dir * 34, by - 16, cx - dir * 30, by - 4 };
-  poly(ft, 3, 250, 170, 40);
+  img(dead ? I_PINGOUIN_KO : I_PINGOUIN0 + ((int)(t * 4) & 1), x + EW / 2, y + EH, dir < 0, 2);
 }
 
-static void draw_snowball(float x, float y, float rot) {
-  circle_c(x, y - 24, 25, 200, 215, 240, 255);
-  circle_c(x - 3, y - 27, 21, 250, 252, 255, 255);
-  float a = rot / 57.3f;
-  circle_c(x + cosf(a) * 12, y - 24 + sinf(a) * 12, 4, 210, 225, 245, 255);
-}
+static void draw_snowball(float x, float y, float rot) { img(I_BOULE0 + rot8(rot), x, y, 0, 2); }
 
-static void draw_snowman(float x, float y) {
-  /* x : centre ; y : bas */
-  circle_c(x, y - 30, 32, 250, 252, 255, 255);
-  circle_c(x, y - 82, 24, 250, 252, 255, 255);
-  circle_c(x - 8, y - 88, 3, 30, 30, 40, 255); circle_c(x + 8, y - 88, 3, 30, 30, 40, 255);
-  float n[] = { x, y - 82, x + 22, y - 78, x, y - 76 }; poly(n, 3, 250, 140, 40);
-  col(40, 40, 60); rect(x - 20, y - 108, 40, 6); rect(x - 13, y - 132, 26, 26);
-  col(220, 60, 70); rect(x - 22, y - 62, 44, 8);
-}
+static void draw_snowman(float x, float y) { img(I_BONHOMME, x, y, 0, 2); } /* x : centre ; y : bas */
 
-static void draw_planet(float x, float y, float t) {
-  /* x, y : coin haut-gauche de la plateforme (PLW de large), y = dessus */
-  float cx = x + PLW / 2, cy = y + 44;
-  float ring[] = { cx - 70, cy + 6, cx + 70, cy - 6, cx + 70, cy, cx - 70, cy + 12 };
-  poly(ring, 4, 250, 200, 120);
-  circle_c(cx, cy, 44, 240, 120, 160, 255);
-  circle_c(cx - 12, cy - 14, 14, 255, 170, 200, 255);
-  circle_c(cx + 16, cy + 10, 8, 210, 90, 140, 255);
-  (void)t;
-}
+static void draw_planet(float x, float y, float t) { (void)t; img(I_PLANETE, x, y, 0, 2); } /* y = dessus */
 
 static void draw_star_plat(float x, float y, float t) {
-  /* étoile filante : traîne derrière, étoile en plate-forme */
-  for (int k = 1; k <= 4; k++) circle_c(x - k * 16 + 30, y + 14, 12 - k * 2, 255, 240, 160, 200 - k * 40);
-  col(255, 215, 70); rect(x + 10, y, PLW - 20, 18);
-  star_c(x + 30, y + 8, 22, t * 60, 255, 230, 90, 255);
-  star_c(x + PLW - 30, y + 8, 22, -t * 60, 255, 230, 90, 255);
-  col(255, 245, 190); rect(x + 14, y + 2, PLW - 28, 4);
+  /* étoile filante : des éclats derrière, étoile en plate-forme */
+  for (int k = 1; k <= 3; k++) star_c(x + 8 - k * 18, y + 10 + 4 * sinf(t * 9 + k * 2), 12 - k * 2, 0, 255, 240, 160, 255 - k * 60);
+  img(I_ETOILE_PLAT, x, y, 0, 2);
 }
 
-static void draw_button(float x, float by, int on) {
-  /* x : centre ; by : bas (sol) */
-  col(90, 90, 110); rect(x - 26, by - 10, 52, 10);
-  if (on) { col(90, 200, 110); rect(x - 20, by - 16, 40, 6); }
-  else { circle_c(x, by - 14, 20, 230, 60, 70, 255); col(90, 90, 110); rect(x - 26, by - 10, 52, 10);
-         circle_c(x - 6, by - 22, 5, 255, 150, 150, 255); }
-}
+static void draw_button(float x, float by, int on) { img(on ? I_BOUTON_ON : I_BOUTON, x, by, 0, 2); } /* x : centre ; by : sol */
 
 static void draw_bat(float x, float y, float t) {
-  float f = sinf(t * 14) * 10;
-  float w1[] = { x - 6, y - 2, x - 36, y - 12 - f, x - 30, y + 6, x - 18, y + 2 };
-  float w2[] = { x + 6, y - 2, x + 36, y - 12 - f, x + 30, y + 6, x + 18, y + 2 };
-  poly(w1, 4, 80, 50, 110); poly(w2, 4, 80, 50, 110);
-  circle_c(x, y, 14, 100, 65, 135, 255);
-  float e1[] = { x - 10, y - 8, x - 6, y - 20, x - 2, y - 10 }; poly(e1, 3, 100, 65, 135);
-  float e2[] = { x + 10, y - 8, x + 6, y - 20, x + 2, y - 10 }; poly(e2, 3, 100, 65, 135);
-  circle_c(x - 5, y - 2, 3.5f, 255, 240, 150, 255); circle_c(x + 5, y - 2, 3.5f, 255, 240, 150, 255);
-  col(255, 255, 255); rect(x - 4, y + 6, 2, 4); rect(x + 2, y + 6, 2, 4);
+  static const int f[4] = { 0, 1, 2, 1 };
+  img(I_CHAUVE0 + f[(int)(t * 10) & 3], x, y, 0, 2);
 }
 
-static void draw_key(float x, float y, float s) {
-  circle_c(x - 10 * s, y, 11 * s, 230, 170, 20, 255);
-  circle_c(x - 10 * s, y, 5 * s, 255, 240, 200, 255);
-  col(230, 170, 20); rect(x - 2 * s, y - 3 * s, 24 * s, 6 * s);
-  rect(x + 14 * s, y, 4 * s, 9 * s); rect(x + 6 * s, y, 4 * s, 7 * s);
-}
+static void draw_key(float x, float y, float s) { (void)s; img(I_CLE, x, y, 0, 2); }
 
 static void draw_boss(float x, float y, float t) {
   /* x, y : coin haut-gauche de la boîte (BW x BH) */
   float bx = x + BW / 2, by = y + BH;
-  float breath = bossAwake ? 0 : sinf(t * 2) * 3;
-  col(150, 210, 120); rect(x - 10, by - 34, BW + 20, 34);         /* corps */
-  circle_c(x + BW + 4, by - 34, 26, 150, 210, 120, 255);           /* tête (côté château) */
-  circle_c(bx - 6, by - 60 + breath, 64, 230, 140, 60, 255);       /* coquille */
-  circle_c(bx - 10, by - 56 + breath, 44, 250, 190, 90, 255);
-  circle_c(bx - 14, by - 52 + breath, 26, 230, 140, 60, 255);
-  circle_c(bx - 16, by - 50 + breath, 10, 250, 190, 90, 255);
-  float ex = x + BW + 12, ey = by - 40;
-  if (bossAwake) {
-    circle_c(ex, ey, 8, 255, 255, 255, 255); circle_c(ex + 2, ey, 4, 30, 30, 50, 255);
-    col(120, 60, 60); rect(ex - 8, ey + 14, 14, 3);
-  } else {
-    col(60, 90, 50); rect(ex - 7, ey, 14, 3);                      /* yeux fermés */
-    for (int k = 0; k < 3; k++) {                                  /* bulles de sommeil */
-      float u = fmodf(t * 0.6f + k / 3.0f, 1);
-      circle_c(ex + 10 + u * 30, ey - 30 - u * 70, 4 + u * 8, 255, 255, 255, (int)(200 * (1 - u)));
-    }
+  img(bossAwake ? I_GROS_REVEIL : I_GROS_DORT0 + ((int)(t * 1.5f) & 1), bx, by, 0, 2);
+  if (!bossAwake) for (int k = 0; k < 3; k++) {                    /* bulles de sommeil */
+    float u = fmodf(t * 0.6f + k / 3.0f, 1);
+    circle_c(x + BW + 22 + u * 30, by - 80 - u * 70, 4 + u * 8, 255, 255, 255, (int)(200 * (1 - u)));
   }
-  for (int k = 0; k < bossHits && k < 3 && !bossAwake; k++) star_c(bx - 40 + k * 40, y - 40, 14, 0, 255, 225, 60, 255);
+  for (int k = 0; k < bossHits && k < 3 && !bossAwake; k++) img(I_ETOILE_BARRE, bx - 46 + k * 40, y - 40, 0, 2);
 }
 
 static void draw_world(void) {
@@ -1723,26 +1517,11 @@ static void draw_world(void) {
   int cFirst = (int)(camX / TILE) - 1, cLast = cFirst + SW / TILE + 3;
   /* château */
   float kx = castleC * TILE - camX, ky = 2 * TILE + OFFY;
-  col(250, 232, 240); rect(kx, ky + 64, 192, 5 * TILE - 64);
-  for (int i = 0; i < 2; i++) {
-    float tx = kx - 16 + i * 176;
-    col(245, 220, 235); rect(tx, ky + 20, 48, 5 * TILE - 20);
-    float roof[] = { tx - 8, ky + 22, tx + 56, ky + 22, tx + 24, ky - 40 };
-    poly(roof, 3, 240, 110, 170);
-  }
-  for (int i = 0; i < 5; i++) { col(250, 232, 240); rect(kx + 8 + i * 38, ky + 44, 22, 22); }
-  col(170, 90, 140); rect(kx + 66, ky + 5 * TILE - 96, 60, 96);
-  circle_c(kx + 96, ky + 5 * TILE - 96, 30, 170, 90, 140, 255);
-  circle_c(kx + 96, ky + 120, 18, 140, 200, 255, 255);
-  col(120, 80, 60); rect(kx + 95, ky - 60, 4, 60);
-  float wave = sinf(t * 4) * 6;
-  float flag[] = { kx + 99, ky - 60, kx + 140, ky - 50 + wave, kx + 99, ky - 36 };
-  poly(flag, 3, 255, 200, 40);
-  if (keyOn && !hasKey) { /* porte fermée à clé */
-    col(120, 70, 50); rect(kx + 66, ky + 5 * TILE - 96, 60, 96);
-    circle_c(kx + 96, ky + 5 * TILE - 96, 30, 120, 70, 50, 255);
-    circle_c(kx + 96, ky + 5 * TILE - 50, 9, 255, 200, 40, 255);
-    col(60, 40, 30); rect(kx + 93, ky + 5 * TILE - 50, 6, 18);
+  if (kx < SW + 40) {
+    static const int vent[4] = { 0, 1, 0, 2 };
+    img(I_ORIFLAMME0 + vent[(int)(t * 5) & 3], kx, ky, 0, 2);
+    img(I_CHATEAU, kx, ky, 0, 2);
+    if (keyOn && !hasKey) img(I_PORTE_CLE, kx, ky, 0, 2); /* porte fermée à clé */
   }
   if (keyOn && !hasKey) draw_key(keyC * TILE + 32 - camX, keyR * TILE + 32 + OFFY + sinf(t * 3) * 6, 1.3f);
   if (bossOn) draw_boss(bossX - camX, bossY + OFFY, t);
@@ -1756,8 +1535,7 @@ static void draw_world(void) {
   for (int l = 0; l < nLaunch; l++) { /* le terrier d'où sortent les troncs */
     if (neige) { draw_snowman(launchX[l] - camX + 40, launchY[l] + OFFY); continue; }
     float x = launchX[l] - camX + 30, y = launchY[l] + OFFY;
-    circle_c(x, y - 30, 40, 90, 60, 40, 255); circle_c(x, y - 26, 28, 40, 25, 20, 255);
-    col(THEMES[level / 6].grass[0], THEMES[level / 6].grass[1], THEMES[level / 6].grass[2]); rect(x - 44, y - 6, 88, 6);
+    img(I_TERRIER, x, y, 0, 2);
   }
 
   for (int i = 0; i < nPlats; i++) {
@@ -1800,8 +1578,7 @@ static void draw_world(void) {
       if (grid[r][c] == '*') {
         float b = sinf(t * 3 + c) * 5;
         if (THEMES[level / 6].water) { draw_shell(x + 32, y + 34 + b, 24, t + c); continue; }
-        star_c(x + 32, y + 32 + b, 30, sinf(t * 2 + c) * 12, 255, 150, 0, 255);
-        star_c(x + 32, y + 32 + b, 25, sinf(t * 2 + c) * 12, 255, 225, 60, 255);
+        img(fmodf(t + c * 0.7f, 3.0f) < 0.15f ? I_ETOILE_CLIN : I_ETOILE, x + 32, y + 32 + b, 0, 2);
       }
     }
   /* la mer dans les trous, par-dessus le bas des radeaux */
@@ -1809,43 +1586,18 @@ static void draw_world(void) {
     for (int c = cFirst; c <= cLast; c++) {
       if (c < 0 || c >= LW || solid(c, ROWS - 1) || solid(c, ROWS - 2)) continue;
       float x = c * TILE - camX, y = (ROWS - 2) * TILE + OFFY + 16;
-      SDL_SetRenderDrawColor(R, 70, 160, 230, 210);
-      SDL_FRect f = { x, y, TILE, SH - y }; SDL_RenderFillRectF(R, &f);
-      circle_c(x + 16 + 10 * sinf(t * 2 + c), y + 2, 12, 150, 210, 250, 255);
-      circle_c(x + 48 + 10 * sinf(t * 2 + c + 1), y + 4, 10, 150, 210, 250, 255);
+      SDL_SetRenderDrawColor(R, 62, 168, 216, 240);
+      SDL_FRect f = { q2(x), q2(y), TILE, SH - y }; SDL_RenderFillRectF(R, &f);
+      img(I_VAGUE0 + ((int)(t * 4) & 3), x, y, 0, 2);
     }
 }
 
 static void draw_snail(float x, float y, int dir, float t, float squash) {
   /* x,y = coin haut-gauche de la boîte (EW x EH) */
-  float cx = x + EW / 2.0f, by = y + EH;
-  float wob = sinf(t * 6) * 2;
-  /* corps */
-  col(150, 210, 120); rect(cx - 26, by - 12, 52, 12);
-  circle_c(cx + dir * 22, by - 12, 10, 150, 210, 120, 255);
-  if (squash <= 0) {
-    col(150, 210, 120); rect(cx + dir * 20 - 2, by - 34 + wob, 4, 18);
-    rect(cx + dir * 28 - 2, by - 32 - wob, 4, 16);
-    circle_c(cx + dir * 20, by - 35 + wob, 5, 255, 255, 255, 255); circle_c(cx + dir * 20 + dir, by - 35 + wob, 2.5f, 30, 30, 50, 255);
-    circle_c(cx + dir * 28, by - 33 - wob, 5, 255, 255, 255, 255); circle_c(cx + dir * 28 + dir, by - 33 - wob, 2.5f, 30, 30, 50, 255);
-  }
-  /* coquille en spirale */
-  float sx = cx - dir * 4, sy = by - 22;
-  circle_c(sx, sy, 20, 230, 140, 60, 255);
-  circle_c(sx - dir * 2, sy + 1, 14, 250, 190, 90, 255);
-  circle_c(sx - dir * 3, sy + 2, 8, 230, 140, 60, 255);
-  circle_c(sx - dir * 4, sy + 3, 3, 250, 190, 90, 255);
+  img(squash > 0 ? I_COQUILLE : I_ESCARGOT0 + ((int)(t * 3) & 1), x + EW / 2, y + EH, dir < 0, 2);
 }
 
-static void draw_cloud_plat(float x, float y) {
-  circle_c(x + 20, y + 14, 18, 230, 240, 255, 255);
-  circle_c(x + 108, y + 14, 18, 230, 240, 255, 255);
-  circle_c(x + 45, y + 4, 24, 255, 255, 255, 255);
-  circle_c(x + 82, y + 6, 22, 255, 255, 255, 255);
-  col(255, 255, 255); rect(x + 18, y + 4, 92, 26);
-  circle_c(x + 50, y + 14, 3, 120, 140, 180, 255); circle_c(x + 78, y + 14, 3, 120, 140, 180, 255);
-  col(240, 150, 170); rect(x + 58, y + 20, 12, 3);
-}
+static void draw_cloud_plat(float x, float y) { img(I_NUAGE_PLAT, x, y, 0, 2); }
 
 static void draw_parts(float cam) {
   for (int i = 0; i < MAXP; i++) {
@@ -1859,9 +1611,9 @@ static void draw_parts(float cam) {
 
 static void draw_hud(void) {
   for (int i = 0; i < starsTotal; i++) {
-    float x = 40 + i * 50, y = 38;
-    if (i < starsGot) { star_c(x, y, 22, 0, 255, 150, 0, 255); star_c(x, y, 18, 0, 255, 225, 60, 255); }
-    else star_c(x, y, 20, 0, 255, 255, 255, 110);
+    float x = 40 + i * 46, y = 38;
+    if (i < starsGot) img(I_ETOILE_BARRE, x, y, 0, 2);
+    else img_c(I_EB9, x, y, 0, 2, 255, 255, 255, 130);
   }
 }
 
@@ -1873,175 +1625,83 @@ static void draw_menu_door(int i, float x, float y, int sel, float t) {
                                  {120,160,220},{110,190,230},{150,170,230},{90,120,170},{130,200,220},{170,150,220},
                                  {70,70,150},{150,80,150},{110,90,190},{90,60,140},{130,100,200},{60,90,170},
                                  {90,80,130},{170,80,90},{130,100,70},{80,60,120},{150,110,150},{200,160,60} };
-  float w = sel ? 140 : 122, h = sel ? 200 : 178;
-  float bx = x - w / 2, by = y - h;
-  col(255, 255, 255); rect(bx - 5, by - 5, w + 10, h + 10);
-  circle_c(x, by, w / 2 + 5, 255, 255, 255, 255);
-  col(dc[i][0], dc[i][1], dc[i][2]); rect(bx, by, w, h);
-  circle_c(x, by, w / 2, dc[i][0], dc[i][1], dc[i][2], 255);
+  float by = y - 178;
+  img_c(I_PANNEAU, x, y, 0, 2, dc[i][0], dc[i][1], dc[i][2], 255);
+  img(sel ? I_CADRE_SEL : I_CADRE, x, y, 0, 2);
   /* nombre d'étoiles = numéro du niveau dans la page (3 par ligne) */
   int ip = i % 6;
   for (int k = 0; k <= ip; k++) {
     int row = k / 3, inrow = (ip + 1) - row * 3; if (inrow > 3) inrow = 3;
     float sx = x + ((k % 3) - (inrow - 1) / 2.0f) * 34, sy = by - 10 + row * 34;
-    star_c(sx, sy, 17, 0, 255, 150, 0, 255);
-    star_c(sx, sy, 13, 0, 255, 225, 60, 255);
+    img(I_ETOILE_BARRE, sx, sy, 0, 2);
   }
   /* pictogramme du niveau */
   float py0 = by + 90;
   switch (i) {
-  case 0: { col(255,255,255); rect(x - 34, py0 - 10, 38, 20); float a[] = { x + 4, py0 - 26, x + 36, py0, x + 4, py0 + 26 }; poly(a, 3, 255,255,255); } break;
-  case 1: col(250, 200, 60); rect(x - 18, py0 + 6, 36, 36); circle_c(x, py0 - 20, 9, 255, 255, 255, 255); break;
-  case 2: col(255,255,255); rect(x - 42, py0 + 20, 28, 20); rect(x - 14, py0, 28, 40); rect(x + 14, py0 - 20, 28, 60); break;
-  case 3: col(255,255,255); rect(x - 46, py0 + 20, 34, 20); rect(x + 12, py0 + 20, 34, 20);
-    for (int k = 0; k < 5; k++) circle_c(x - 26 + k * 13, py0 + 6 - sinf(k / 4.0f * (float)M_PI) * 26, 4, 255, 255, 255, 220); break;
-  case 4: draw_snail(x - EW / 2.0f, py0 - 10, 1, t, 0); break;
-  case 5: draw_cloud_plat(x - 64 * 0.9f, py0); break;
-  case 6: circle_c(x, py0 + 10, 30, 230, 50, 60, 255); col(250, 235, 210); rect(x - 10, py0 + 10, 20, 30);
-          circle_c(x - 12, py0 + 2, 6, 255, 255, 255, 255); circle_c(x + 10, py0 - 6, 7, 255, 255, 255, 255); break;
-  case 7: col(200, 150, 20); rect(x - 26, py0 - 10, 52, 52); col(255, 205, 50); rect(x - 22, py0 - 6, 44, 44);
-          star_c(x, py0 + 16, 16, 0, 255, 255, 255, 255); break;
+  case 0: img(I_FLECHE, x, py0, 0, 2); break;
+  case 1: img(I_BLOC2, x - 32, py0 - 10, 0, 2); img(I_PIQUE, x, py0 - 30, 0, 2); break;
+  case 2: for (int k = 0; k < 3; k++) for (int j = 0; j <= k; j++) { col(95, 85, 144); rect(x - 42 + k * 28, py0 + 20 - j * 22, 28, 22); col(255, 255, 255); rect(x - 40 + k * 28, py0 + 22 - j * 22, 24, 18); } break;
+  case 3: for (int k = 0; k < 2; k++) { col(95, 85, 144); rect(x - 48 + k * 58, py0 + 18, 38, 24); col(255, 255, 255); rect(x - 46 + k * 58, py0 + 20, 34, 20); }
+    for (int k = 0; k < 5; k++) circle_c(x - 26 + k * 13, py0 + 6 - sinf(k / 4.0f * (float)M_PI) * 26, 4, 255, 255, 255, 255); break;
+  case 4: draw_snail(x - EW / 2.0f, py0, 1, t, 0); break;
+  case 5: draw_cloud_plat(x - 64, py0); break;
+  case 6: img(I_CHAMPIGNON, x - 32, py0 + 36, 0, 2); break;
+  case 7: img(I_BLOC_Q, x - 32, py0 - 18, 0, 2); break;
   case 8: draw_kitten(x, py0 + 40, 1, t, 0); break;
-  case 9: draw_key(x, py0 + 14, 1.6f); break;
-  case 10: draw_cloud_plat(x - 64 * 0.9f, py0 + 20);
-           { float a[] = { x - 12, py0, x + 12, py0, x, py0 - 22 }; poly(a, 3, 255, 255, 255); } break;
+  case 9: draw_key(x, py0 + 10, 1.6f); break;
+  case 10: draw_cloud_plat(x - 64, py0 + 20); img(I_PIQUE, x, py0 - 20, 0, 2); break;
+  case 11: img(I_COQUILLE, x + 10, py0 + 46, 0, 3); break;
   case 12: draw_shell(x, py0 + 14, 28, t); break;
-  case 13: draw_crab(x - EW / 2.0f, py0 - 6, 1, t, 0); break;
-  case 14: col(70, 160, 230); rect(x - 44, py0 + 26, 88, 24); draw_raft(x - 64, py0 + 14, 0); break;
-  case 15: col(70, 160, 230); rect(x - 44, py0 + 26, 88, 24);
-           { float a[] = { x - 30, py0 + 6, x - 6, py0 + 6, x - 18, py0 - 10 }; poly(a, 3, 255, 255, 255); }
-           { float a[] = { x + 6, py0 + 6, x + 30, py0 + 6, x + 18, py0 - 10 }; poly(a, 3, 255, 255, 255); } break;
-  case 16: draw_crab(x - EW / 2.0f - 18, py0 - 6, 1, t, 0); draw_shell(x + 30, py0 + 20, 16, t); break;
-  case 17: col(70, 160, 230); rect(x - 44, py0 + 26, 88, 24); star_c(x, py0, 26, t * 30, 255, 225, 60, 255); break;
-  case 18: col(110, 80, 60); rect(x - 8, py0 + 4, 16, 40); circle_c(x, py0 - 4, 30, 60, 140, 70, 255); break;
+  case 13: draw_crab(x - EW / 2.0f, py0, 1, t, 0); break;
+  case 14: draw_raft(x - 64, py0 + 14, 0); img(I_VAGUE0 + ((int)(t * 4) & 3), x - 32, py0 + 36, 0, 2); break;
+  case 15: for (int k = 0; k < 2; k++) { img(I_VAGUE0 + ((int)(t * 4) & 3), x - 54 + k * 44, py0 + 30, 0, 2); } img(I_PIQUE, x - 20, py0, 0, 2); img(I_PIQUE, x + 20, py0, 0, 2); break;
+  case 16: draw_crab(x - EW / 2.0f - 14, py0 + 8, 1, t, 0); draw_shell(x + 30, py0 - 16, 16, t); break;
+  case 17: img(I_ETOILE, x, py0, 0, 2); img(I_VAGUE0 + ((int)(t * 4) & 3), x - 32, py0 + 38, 0, 2); break;
+  case 18: img(I_ARBRE, x, py0 + 46, 0, 2); break;
   case 19: draw_log(x, py0 + 40, t * -120); break;
-  case 20: draw_leaf(x - 64, py0 + 20, 0); break;
-  case 21: draw_leaf(x - 64, py0 + 34, 0); draw_leaf(x - 50, py0 - 4, 0); break;
-  case 22: draw_log(x - 24, py0 + 40, t * -120); draw_leaf(x - 40, py0 - 6, 0); break;
-  case 23: col(110, 80, 60); rect(x - 8, py0 + 4, 16, 40); circle_c(x, py0 - 4, 30, 60, 140, 70, 255);
-           star_c(x, py0 - 6, 18, t * 30, 255, 225, 60, 255); break;
-  case 24: draw_snowman(x, py0 + 48); break;
-  case 25: col(170, 215, 245); rect(x - 40, py0 + 20, 80, 22); col(255, 255, 255); rect(x - 30, py0 + 26, 26, 4);
-           { float a[] = { x + 10, py0 - 4, x + 34, py0 + 6, x + 10, py0 + 16 }; poly(a, 3, 255, 255, 255); } break;
+  case 20: draw_leaf(x - 64, py0 + 10, 0); break;
+  case 21: draw_leaf(x - 64, py0 + 28, 0); draw_leaf(x - 64, py0 - 10, 0); break;
+  case 22: draw_log(x, py0 + 46, t * -120); draw_leaf(x - 64, py0 - 18, 0); break;
+  case 23: img(I_ARBRE, x, py0 + 46, 0, 2); img(I_ETOILE, x, py0 - 6, 0, 2); break;
+  case 24: img(I_BONHOMME, x, py0 + 76, 0, 2); break;
+  case 25: img(I_GLACE, x - 32, py0 + 14, 0, 2); img(I_FLECHE, x, py0 - 16, 0, 2); break;
   case 26: draw_snowball(x, py0 + 44, t * -120); break;
-  case 27: draw_penguin(x - EW / 2.0f, py0 + 4, 1, t, 0); break;
-  case 28: col(170, 215, 245); rect(x - 44, py0 + 22, 30, 18); rect(x + 14, py0 + 2, 30, 18); break;
-  case 29: { float a[] = { x - 40, py0 + 44, x + 40, py0 + 44, x, py0 - 20 }; poly(a, 3, 200, 212, 235); }
-           { float a[] = { x - 16, py0 + 4, x + 16, py0 + 4, x, py0 - 20 }; poly(a, 3, 255, 255, 255); }
-           star_c(x, py0 - 30, 16, t * 30, 255, 225, 60, 255); break;
-  case 30: circle_c(x - 14, py0 + 4, 26, 255, 250, 210, 255); circle_c(x - 2, py0 - 4, 24, 150, 120, 220, 255);
-           star_c(x + 22, py0 + 30, 12, t * 40, 255, 240, 140, 255); break;
+  case 27: draw_penguin(x - EW / 2.0f - 4, py0 + 4, 1, t, 0); break;
+  case 28: img(I_GLACE, x - 58, py0 + 24, 0, 2); img(I_GLACE, x - 6, py0 - 20, 0, 2); break;
+  case 29: img(I_SAPIN, x, py0 + 50, 0, 2); img(I_ETOILE_BARRE, x, py0 - 30, 0, 2); break;
+  case 30: circle_c(x - 6, py0 + 6, 28, 255, 243, 184, 255); circle_c(x + 8, py0 - 2, 24, dc[i][0], dc[i][1], dc[i][2], 255);
+           img(I_ETOILE_BARRE, x + 26, py0 + 28, 0, 2); break;
   case 31: draw_planet(x - 64, py0 - 20, t); break;
-  case 32: draw_star_plat(x - 64, py0 + 20, t); break;
-  case 33: draw_planet(x - 64, py0 + 6, t); col(160, 130, 230); rect(x + 26, py0 - 26, 18, 70); break;
-  case 34: draw_star_plat(x - 64, py0 + 34, t); circle_c(x + 20, py0 - 6, 18, 240, 120, 160, 255); break;
-  case 35: for (int k = 0; k < 5; k++) star_c(x - 36 + k * 18, py0 + 20 - (k % 2) * 16, 9, t * 50, 255, 240, 140, 255); break;
-  case 36: col(160, 155, 185); rect(x - 30, py0, 60, 44); rect(x - 36, py0 - 14, 16, 16); rect(x + 20, py0 - 14, 16, 16);
-           col(255, 210, 110); rect(x - 7, py0 + 14, 14, 18); break;
-  case 37: draw_button(x - 26, py0 + 44, 0); col(120, 75, 45); rect(x + 14, py0 - 8, 26, 52); break;
-  case 38: draw_button(x - 26, py0 + 44, 0); for (int k = 0; k < 3; k++) { col(160, 110, 60); rect(x - 2 + k * 16, py0 + 24, 14, 12); } break;
+  case 32: img(I_ETOILE_PLAT, x - 64, py0 + 10, 0, 2); break;
+  case 33: draw_planet(x - 64, py0 - 4, t); img(I_PIQUE, x, py0 - 24, 0, 2); break;
+  case 34: img(I_ETOILE_PLAT, x - 64, py0 + 34, 0, 2); circle_c(x + 4, py0 - 4, 20, 245, 138, 180, 255); circle_c(x - 2, py0 - 10, 8, 255, 195, 218, 255); break;
+  case 35: for (int k = 0; k < 3; k++) img(I_ETOILE_BARRE, x - 36 + k * 36, py0 + 20 - (k % 2) * 30, 0, 2); break;
+  case 36: img(I_ILE6, x, py0 + 20, 0, 2); break;
+  case 37: draw_button(x - 28, py0 + 50, 0); img(I_PORTE_BOIS, x - 4, py0 - 14, 0, 2); break;
+  case 38: draw_button(x - 30, py0 + 50, 0); img(I_PONT, x - 4, py0 + 6, 0, 2); break;
   case 39: draw_bat(x, py0 + 10, t); break;
-  case 40: draw_button(x - 22, py0 + 44, 0); draw_bat(x + 18, py0 - 4, t); break;
-  case 41: draw_kitten(x - 22, py0 + 44, 1, t, 1); draw_penguin(x - 10, py0 + 4, -1, t, 0); star_c(x, py0 - 26, 16, t * 30, 255, 225, 60, 255); break;
-  case 11: circle_c(x, py0 + 10, 34, 230, 140, 60, 255); circle_c(x - 2, py0 + 12, 22, 250, 190, 90, 255);
-           circle_c(x - 4, py0 + 14, 10, 230, 140, 60, 255); break;
+  case 40: draw_button(x - 10, py0 + 50, 0); draw_bat(x + 6, py0 - 6, t); break;
+  case 41: draw_kitten(x, py0 + 54, 1, t, 1); img(I_ETOILE, x, py0 - 20, 0, 2); break;
   }
-  if (sel) draw_princess(x, by - w / 2 + 2 - fabsf(sinf(t * 5)) * 16, 1, 0, 1, 0.8f);
+  if (sel) draw_princess(x, by - 70 - fabsf(sinf(t * 5)) * 16, 1, 0, 1, 1);
 }
 
 /* île d'un monde sur la carte, avec son dessin */
 static void draw_island(int w, float x, float y, int sel, float t) {
-  const Theme *th = &THEMES[w];
-  float r = sel ? 70 + 3 * sinf(t * 5) : 58;
-  circle_c(x, y + 16, r + 6, 70, 120, 170, 120);                       /* ombre dans l'eau */
-  circle_c(x, y, r + 6, 255, 255, 255, sel ? 255 : 160);
-  circle_c(x, y, r, th->grass[0], th->grass[1], th->grass[2], 255);
-  circle_c(x, y + r * 0.35f, r * 0.75f, th->dirt[0], th->dirt[1], th->dirt[2], 255);
-  float s = r / 58;
-  switch (w) {
-  case 0: /* fleur */
-    for (int k = 0; k < 6; k++) circle_c(x + cosf(k * 1.047f) * 16 * s, y - 8 * s + sinf(k * 1.047f) * 16 * s, 11 * s, 255, 150, 190, 255);
-    circle_c(x, y - 8 * s, 10 * s, 255, 220, 60, 255);
-    break;
-  case 6: /* château sous la lune */
-    circle_c(x + 18 * s, y - 30 * s, 10 * s, 255, 250, 210, 255);
-    col(160, 155, 185); rect(x - 22 * s, y - 14 * s, 44 * s, 30 * s); rect(x - 26 * s, y - 26 * s, 12 * s, 14 * s); rect(x + 14 * s, y - 26 * s, 12 * s, 14 * s);
-    col(255, 210, 110); rect(x - 5 * s, y - 4 * s, 10 * s, 12 * s);
-    break;
-  case 5: /* planète et étoiles */
-    circle_c(x, y - 6 * s, 22 * s, 240, 120, 160, 255);
-    { float r2[] = { x - 34 * s, y - 2 * s, x + 34 * s, y - 10 * s, x + 34 * s, y - 6 * s, x - 34 * s, y + 2 * s }; poly(r2, 4, 250, 200, 120); }
-    star_c(x + 22 * s, y - 30 * s, 8 * s, t * 40, 255, 240, 120, 255);
-    break;
-  case 4: /* sapin enneigé */
-    { float a[] = { x - 26 * s, y + 6 * s, x + 26 * s, y + 6 * s, x, y - 30 * s }; poly(a, 3, 50, 120, 80); }
-    { float a[] = { x - 12 * s, y - 14 * s, x + 12 * s, y - 14 * s, x, y - 30 * s }; poly(a, 3, 255, 255, 255); }
-    col(110, 80, 60); rect(x - 4 * s, y + 6 * s, 8 * s, 10 * s);
-    break;
-  case 3: /* arbre */
-    col(110, 80, 60); rect(x - 6 * s, y - 6 * s, 12 * s, 24 * s);
-    circle_c(x, y - 20 * s, 22 * s, 60, 140, 70, 255); circle_c(x - 14 * s, y - 8 * s, 14 * s, 75, 155, 80, 255);
-    circle_c(x + 14 * s, y - 10 * s, 15 * s, 55, 130, 65, 255);
-    break;
-  case 2: /* coquillage sur la plage */
-    draw_shell(x, y - 6 * s, 26 * s, t);
-    break;
-  case 1: /* champignon */
-    col(250, 235, 210); rect(x - 9 * s, y - 6 * s, 18 * s, 22 * s);
-    circle_c(x, y - 8 * s, 26 * s, 230, 50, 60, 255);
-    col(th->grass[0], th->grass[1], th->grass[2]); rect(x - 28 * s, y - 6 * s, 56 * s, 4 * s);
-    circle_c(x - 10 * s, y - 18 * s, 5 * s, 255, 255, 255, 255); circle_c(x + 9 * s, y - 22 * s, 6 * s, 255, 255, 255, 255);
-    break;
-  }
-  if (world_done(w)) { /* drapeau : monde fini */
-    col(120, 80, 60); rect(x + r * 0.55f, y - r - 30, 4, 46);
-    float fl[] = { x + r * 0.55f + 4, y - r - 30, x + r * 0.55f + 36, y - r - 20 + sinf(t * 4) * 4, x + r * 0.55f + 4, y - r - 10 };
-    poly(fl, 3, 255, 200, 40);
-  }
+  float b = sel ? 4 * sinf(t * 4) : 0;
+  col(70, 130, 190); rect(q2(x - 40), q2(y + 64), 80, 6); rect(q2(x - 28), q2(y + 70), 56, 4); rect(q2(x - 28), q2(y + 60), 56, 4); /* ombre sur la mer */
+  if (world_done(w)) img(I_FANION0 + ((int)(t * 4) & 1), x + 38, y - 46 + b, 0, 2); /* drapeau : monde fini */
+  img((sel ? I_ILE0_SEL : I_ILE0) + w * (I_ILE1 - I_ILE0), x, y + b, 0, 2);
 }
 static float island_x(int w) { return SW * (w + 1) / (float)(NWORLDS + 1); }
 static float island_y(int w) { return 300 + (w % 2 ? 50 : -30); }
 
-static void draw_crown(float x, float y, float s) {
-  float c[] = { x - 16 * s, y, x + 16 * s, y, x + 16 * s, y - 10 * s, x - 16 * s, y - 10 * s };
-  poly(c, 4, 255, 200, 40);
-  for (int i = -1; i <= 1; i++) { float tr[] = { x + i * 12 * s - 6 * s, y - 9 * s, x + i * 12 * s + 6 * s, y - 9 * s, x + i * 12 * s, y - 24 * s }; poly(tr, 3, 255, 200, 40); }
-}
-/* drapeaux : x, y = centre ; w = largeur */
-static void draw_flag(int l, float x, float y, float w) {
-  float h = w * 0.62f, x0 = x - w / 2, y0 = y - h / 2;
-  col(255, 255, 255); rect(x0 - 8, y0 - 8, w + 16, h + 16);
-  if (l == 0) { /* France */
-    col(0, 85, 164); rect(x0, y0, w / 3, h);
-    col(255, 255, 255); rect(x0 + w / 3, y0, w / 3, h);
-    col(239, 65, 53); rect(x0 + 2 * w / 3, y0, w / 3 + 1, h);
-  } else if (l == 1) { /* Royaume-Uni, simplifié */
-    col(1, 33, 105); rect(x0, y0, w, h);
-    float t = h * 0.12f;
-    float d1[] = { x0, y0, x0 + t, y0, x0 + w, y0 + h - t, x0 + w, y0 + h, x0 + w - t, y0 + h, x0, y0 + t };
-    float d2[] = { x0 + w, y0, x0 + w, y0 + t, x0 + t, y0 + h, x0, y0 + h, x0, y0 + h - t, x0 + w - t, y0 };
-    poly(d1, 6, 255, 255, 255); poly(d2, 6, 255, 255, 255);
-    col(255, 255, 255); rect(x0, y + -h * 0.17f, w, h * 0.34f); rect(x - h * 0.17f, y0, h * 0.34f, h);
-    col(200, 16, 46); rect(x0, y - h * 0.1f, w, h * 0.2f); rect(x - h * 0.1f, y0, h * 0.2f, h);
-  } else { /* Espagne */
-    col(198, 11, 30); rect(x0, y0, w, h);
-    col(255, 196, 0); rect(x0, y0 + h / 4, w, h / 2);
-  }
-}
-static void draw_gear(float x, float y) {
-  circle_c(x, y, 44, 255, 255, 255, 230);
-  for (int k = 0; k < 8; k++) { float a = k * 0.785f; circle_c(x + cosf(a) * 22, y + sinf(a) * 22, 9, 110, 110, 140, 255); }
-  circle_c(x, y, 22, 110, 110, 140, 255);
-  circle_c(x, y, 9, 255, 255, 255, 255);
-}
+static void draw_crown(float x, float y, float s) { img(I_COURONNE, x, y, 0, s > 1.7f ? 3 : 2); }
+static void draw_flag(int l, float x, float y, int sel) { img(I_DRAPEAU0 + l * 2 + sel, x, y, 0, 2); }
+static void draw_gear(float x, float y) { img(I_ENGRENAGE, x, y, 0, 2); }
 static float flag_x(int l) { return SW / 2 + (l - 1) * 300; }
 
-static void draw_house(float x, float y) {
-  circle_c(x, y, 44, 255, 255, 255, 230);
-  float roof[] = { x - 30, y - 2, x + 30, y - 2, x, y - 30 }; poly(roof, 3, 230, 90, 110);
-  col(250, 200, 120); rect(x - 20, y - 2, 40, 28);
-  col(150, 90, 60); rect(x - 7, y + 8, 14, 18);
-}
+static void draw_house(float x, float y) { img(I_MAISON, x, y, 0, 2); }
 
 /* voix de présentation d'un niveau */
 static int debut_voice(int lv) {
@@ -2054,24 +1714,31 @@ static int debut_voice(int lv) {
   return S_AVANCE;
 }
 
+/* bande de sol d'un monde, pour les menus */
+static void draw_floor(int w, float y) {
+  int d = w * (I_SOL1_0 - I_SOL0_0);
+  for (int i = 0; i < SW / TILE; i++) {
+    for (int r = 0; y + r * TILE < SH; r++) img(I_SOL0_0 + d + (i + r) % 3, i * TILE, y + r * TILE, 0, 2);
+    img(I_HERBE0_0 + d + i % 3, i * TILE, y, 0, 2);
+  }
+}
+
 static void render(void) {
   float t = SDL_GetTicks() / 1000.0f;
   if (state == ST_TITLE) {
     themeW = 0;
     draw_back(t * 30);
-    col(110, 200, 90); rect(0, 440, SW, 104);
-    for (int i = 0; i < 7; i++) star_c(120 + i * 120, 100 + sinf(t * 2 + i) * 20, 28, t * 40 + i * 30, 255, 225, 60, 255);
-    draw_princess(SW / 2, 440, 1, t * 6, 0, 2.6f);
-    /* bouton qui clignote = appuie */
-    float p = 0.5f + 0.5f * sinf(t * 5);
-    circle_c(SW / 2 + 230, 380, 34 + p * 6, 255, 255, 255, 255);
-    circle_c(SW / 2 + 230, 380, 28, 90, 160, 240, 255);
-    col(255, 255, 255); rect(SW / 2 + 222, 362, 16, 36); rect(SW / 2 + 212, 372, 36, 16);
+    draw_floor(0, 440);
+    for (int i = 0; i < 7; i++) img(fmodf(t + i * 0.9f, 3.5f) < 0.15f ? I_ETOILE_CLIN : I_ETOILE, 120 + i * 120, 66 + sinf(t * 2 + i) * 20, 0, 2);
+    draw_princess(SW / 2, 440, 1, 0, 0, 2.6f);
+    img(I_CHAT0, SW / 2 - 230, 440, 0, 4);
+    img(I_APPUIE0 + ((int)(t * 2) & 1), SW / 2 + 230, 370, 0, 3); /* bouton qui s'enfonce = appuie */
   } else if (state == ST_MAP) {
     themeW = 0;
     draw_back(t * 20);
-    col(120, 190, 240); rect(0, 400, SW, SH - 400);                    /* la mer */
-    for (int i = 0; i < 12; i++) circle_c(fmodf(i * 97 + t * 25, SW + 80) - 40, 405 + (i % 3) * 40, 22, 150, 210, 250, 255);
+    for (int k = 0; k < 7; k++) { col(118 - k * 10, 205 - k * 9, 232 - k * 4); rect(0, 356 + k * 28, SW, 28); } /* la mer */
+    col(233, 251, 255); rect(0, 356, SW, 2);
+    for (int i = 0; i < 26; i++) rect(q2(fmodf(i * 157 + t * (8 + i % 3 * 5), SW + 80) - 40), 370 + (i * 46) % 168, 16 + i % 3 * 8, 2);
     for (int w = 0; w + 1 < NWORLDS; w++)                                 /* chemin en pointillés */
       for (int k = 1; k < 6; k++) {
         float u = k / 6.0f;
@@ -2082,31 +1749,31 @@ static void render(void) {
     float u = mapHopT < 1 ? mapHopT : 1;
     float hx = island_x(mapFrom) + (island_x(mapSel) - island_x(mapFrom)) * u;
     float hy = island_y(mapFrom) + (island_y(mapSel) - island_y(mapFrom)) * u - sinf(u * 3.14f) * 80;
-    draw_princess(hx, hy - 40, mapSel >= mapFrom ? 1 : -1, t * 6, u < 1, 0.9f);
+    draw_princess(hx, hy - 2 + (u >= 1 ? 4 * sinf(t * 4) : 0), mapSel >= mapFrom ? 1 : -1, t * 6, u < 1, 0.9f);
     draw_gear(SW - 60, 60);
   } else if (state == ST_SETTINGS) {
     themeW = 0;
     draw_back(t * 10);
-    col(110, 200, 90); rect(0, 470, SW, 74);
+    draw_floor(0, 470);
     for (int l = 0; l < NLANG; l++) {
       float bob = l == langSel ? fabsf(sinf(t * 4)) * 8 : 0;
-      draw_flag(l, flag_x(l), 300 - bob, l == langSel ? 230 : 180);
-      if (l == langue) star_c(flag_x(l) + 100, 220 - bob, 22, t * 40, 255, 215, 60, 255); /* langue actuelle */
+      draw_flag(l, flag_x(l), 300 - bob, l == langSel);
+      if (l == langue) img(I_ETOILE, flag_x(l) + 96, 234 - bob, 0, 2); /* langue actuelle */
     }
-    draw_princess(flag_x(langSel), 210 - fabsf(sinf(t * 5)) * 14, 1, 0, 1, 0.8f);
+    draw_princess(flag_x(langSel), 230 - fabsf(sinf(t * 5)) * 14, 1, 0, 1, 0.8f);
     draw_house(60, 60);
   } else if (state == ST_MENU) {
     themeW = mapSel;
     draw_back(t * 20);
-    const Theme *th = &THEMES[mapSel];
-    col(th->grass[0], th->grass[1], th->grass[2]); rect(0, 490, SW, 54);
+    draw_floor(mapSel, 490);
     for (int i = mapSel * 6; i < mapSel * 6 + 6; i++) {
       draw_menu_door(i, 90 + (i % 6) * 156, 490, i == menuSel, t);
-      if (done[i]) draw_crown(90 + (i % 6) * 156, 528, i == menuSel ? 1.9f : 1.6f);
+      if (done[i]) draw_crown(90 + (i % 6) * 156, 534, i == menuSel ? 1.9f : 1.6f);
     }
     draw_house(60, 60);
   } else {
     themeW = level / 6;
+    const float cam0 = camX; camX = q2(camX); /* tout défile sur la grille des pixels */
     draw_back(camX);
     draw_world();
     if (catOn) draw_kitten(catX - camX, catY + OFFY, catFound ? trailFace[(trailI - 16) & 63] : -1, t, state == ST_WIN || !catFound);
@@ -2121,12 +1788,13 @@ static void render(void) {
       draw_princess(px + PW / 2 - camX, py + PH + OFFY, face, walkPh, !standing, 1.0f);
     if (hasKey) draw_key(px + PW / 2 - camX, py + OFFY - 28, 0.8f);
     draw_parts(camX);
+    camX = cam0;
     draw_hud();
     if (state == ST_WIN) {
       float s = stateT < 0.5f ? stateT * 2 : 1;
       for (int i = 0; i < 5; i++) {
         float a = t * 1.5f + i * 1.2566f;
-        star_c(SW / 2 + cosf(a) * 200 * s, SH / 2 - 40 + sinf(a) * 120 * s, 40 * s, t * 90, 255, 225, 60, 255);
+        img(I_ETOILE, SW / 2 + cosf(a) * 200 * s, SH / 2 - 40 + sinf(a) * 120 * s, 0, s < 1 ? 2 : 3);
       }
     }
   }
@@ -2234,16 +1902,7 @@ static void update(const Input *in) {
 }
 
 static void init_gfx(void) {
-  texCircle = make_tex(128, 0);
-  texStar = make_tex(128, 1);
-  Uint32 *px2 = malloc(4 * SH);
-  for (int y = 0; y < SH; y++) {
-    float k = y / (float)SH;
-    px2[y] = 0xFF000000 | ((int)(140 + 90 * k) << 16) | ((int)(200 + 40 * k) << 8) | 255;
-  }
-  texSky = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 1, SH);
-  SDL_UpdateTexture(texSky, NULL, px2, 4);
-  free(px2);
+  atlas = load_bmp("atlas", 0);
 }
 
 static void init_audio(void) {
